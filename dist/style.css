@@ -233,3 +233,7 @@ tr[data-peek]{cursor:pointer}.seriesLegend .lineKey.peerKey:focus-visible{outlin
  #period .registryTabs{order:1;width:100%}
  #period .registryTabs button{flex:1}
 }
+
+.dFacts.allFacts{grid-template-columns:repeat(2,minmax(0,1fr))}
+.compareRows.allRows :is(td,th):nth-child(3){display:table-cell}
+.compareRows.allRows th:first-child{width:44%}

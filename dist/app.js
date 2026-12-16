@@ -156,7 +156,7 @@ function leaderLine(name){
  const y=v=>min===max?16:28-24*(v-min)/(max-min);
  const path=tracePath(points,x,y);
  const dot=points.at(-1)==null?'':`<circle cx="117" cy="${y(points.at(-1)).toFixed(2)}" r="2.2"/>`;
- const label=esc(name)+' 近 180 天下载走势，按 7 日移动平均显示。查看每日下载量';
+ const label=esc(name)+' 近 180 天下载走势，按 7 日移动平均显示。查看全部历史走势';
  return `<button type="button" class="spark" data-project="${esc(name)}" data-spark aria-label="${label}">
  <svg viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true">
  <path d="${path}" fill="none" stroke="currentColor" vector-effect="non-scaling-stroke"/>${dot}</svg></button>`;
@@ -244,7 +244,7 @@ function modal(title,content,kind=''){
 function methodology(){
  modal('统计口径','<div class="copy"><h3>怎样衡量使用量</h3><p>每个项目在 npm 和 PyPI 各选至多一个主 SDK，合计连续 28 天的下载量，与此前 28 天比较。持续集成（CI）和间接依赖也会产生下载，因此不能据此推算用户数、API 调用次数或收入。</p>'+
  '<h3>下载来源与全量对比</h3><p>总量合并两个来源的主包下载次数。切换到 npm 或 PyPI 后，榜单只统计该来源已跟踪的项目，原文同期的分榜也由本站复算。未跟踪的包不按零次处理。</p><p>全量对比用当前赛道全部已跟踪项目的下载量作分母。切换来源后，只纳入该来源有主包记录的项目。勾选只决定显示哪些曲线，跨赛道项目不参与计算。母公司页面以母公司榜全部已跟踪公司的合计为分母。</p><p>折线按天计算，图例以本期下载量除以本期全量，并显示占比较前期变化的百分点。数据不完整或分母为零时，占比留空。全量指本站样本，无法据此推算 Agent 实际调用量。</p>'+
- '<h3>赛道第一的 180 天走势</h3><p>折线跟踪本期排名第一的项目，截止日与榜单一致。每个点是当天及此前 6 天的日均下载量。各行单独缩放，方便看走势。点击折线可查看这 180 天的每日下载量。</p>'+
+ '<h3>赛道第一的 180 天走势</h3><p>折线跟踪本期排名第一的项目，截止日与榜单一致。每个点是当天及此前 6 天的日均下载量。各行单独缩放，方便看走势。点击折线可查看全部历史走势。项目详情、母公司和同行对比默认显示全部时间，勾选“7 日平均”。取消勾选可查看每日原始数据。</p>'+
  '<h3>原文榜单</h3><p>沿用郎瀚威 Will 的 <a href="'+reportURL+'" target="_blank" rel="noopener">2026 年 11 月榜单</a>。本期为 11 月 7 日至 12 月 4 日，对比 10 月 10 日至 11 月 6 日。文章标注的“近 30 天”实际为 28 天。数字按原图取整，增量与增速也取自原图。</p>'+
  '<p>原文统计 707 个项目。27 个分榜各列至多 10 个下载量达 100 万次的项目，共列出 184 个。计入变动榜后可识别 '+original.all.length+' 个项目。赛道合计包含未列名项目。</p>'+
  '<h3>滚动追踪</h3><p>本站从 <a href="https://github.com/npm/registry/blob/main/docs/download-counts.md" target="_blank" rel="noopener">npm 下载统计</a> 和 <a href="https://clickpy.clickhouse.com/" target="_blank" rel="noopener">ClickPy 的 PyPI 日表</a> 独立复算。作者没有公开完整包名表，本站按项目与 SDK 的对应关系筛选，只纳入本期下载量和环比均能按原图精度复现的 '+original.all.length+' 个项目，约占原期总下载量的 96.2%。ClickPy 数据未另外剔除镜像下载。</p><p>包名由本站推定。多个组合均能匹配时，优先选用包数较少的组合。点击项目可查包名和逐日记录。详情页的净增等于本期下载量减去紧接本期之前、天数相同的上一期下载量。累计净增是从所选区间首日开始，逐日累加两期对应日的差额。</p>'+
@@ -325,10 +325,6 @@ document.addEventListener('click',e=>{
  else if(d.tab)selectBoard(d.tab,null,false);
  else if(d.sector)openSector(+d.sector);
  else if(d.org)openCompany(d.org);
- else if(el.hasAttribute('data-spark')){
-  const last=timeline.days.indexOf(report.end);
-  goDetail('project',d.project,{first:Math.max(0,last-trendDays+1),last,metric:'current'});
- }
  else if(d.project)openProject(d.project);
  else if(d.step){const arr=sectorOptions();selectBoard('sector',arr[(arr.findIndex(c=>c.id===sector)+arr.length+Number(d.step))%arr.length].id,false)}
  else if(d.date)chooseDate(d.date);

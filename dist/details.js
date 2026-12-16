@@ -7,6 +7,7 @@ const chartTypes={cumulative:'累计净增',diff:'每日净增',current:'每日�
 const namesOf=id=>[...timeline.projects.values()].filter(p=>p.id===id);
 const selectedDates=()=>timeline.days.slice(detail.first,detail.last+1);
 const lengthOf=()=>detail.last-detail.first+1;
+const fullHistory=()=>detail.first===0&&detail.last===timeline.days.length-1;
 const stamp=(a,b)=>a===b?fmtDate(a):range(b,1+Math.round((Date.parse(b)-Date.parse(a))/dayMS));
 const daySpan=(first,last)=>stamp(timeline.days[first],timeline.days[last]);
 const noun=n=>n==null?'—':Math.abs(n)>=1e8?dec(Math.abs(n)/1e8,2)+' 亿':Math.abs(n)>=1e4?dec(Math.abs(n)/1e4,2)+' 万':dec(Math.abs(n));
@@ -35,10 +36,13 @@ function initialPeers(id,lead){
 }
 function detailHash(){
  const query=new URLSearchParams();
- query.set('from',timeline.days[detail.first]);query.set('to',timeline.days[detail.last]);
+ // An all-history link should include dates added by the daily refresh.
+ if(!fullHistory()){
+  query.set('from',timeline.days[detail.first]);query.set('to',timeline.days[detail.last]);
+ }
  for(const n of detail.selected)if(!isPinned(n))query.append('p',n);
  query.set('metric',detail.metric);
- if(detail.average)query.set('avg','7');
+ query.set('avg',detail.average?'7':'0');
  if(registry!=='total')query.set('source',registry);
  return '#'+detail.kind+'/'+encodeURIComponent(detail.key)+'?'+query.toString();
 }
@@ -50,10 +54,8 @@ function detailAddress(){
 function saveLink(){history.replaceState(history.state,'',detailAddress())}
 function goDetail(kind,key,options={}){
  const previous=options.restore?null:detail;
- const end=options.end||(!previous&&report.end)||latest();
- const last=Math.max(0,timeline.days.indexOf(end));
- const first=options.first??previous?.first??Math.max(0,last-27);
- const edge=options.last??previous?.last??last;
+ const first=options.first??previous?.first??0;
+ const last=options.last??previous?.last??(timeline.days.length-1);
  let id=Number(key);
  if(kind==='project'){
   const p=timeline.projects.get(key);
@@ -66,13 +68,14 @@ function goDetail(kind,key,options={}){
  if(overlay.open)overlay.close();
  hideTip();
  const isCompare=kind==='compare';
- detail={kind,key,id,first,last:edge,metric:options.metric||(isCompare?'cumulative':'current'),sort:isCompare?'net':'total',dir:-1};
- detail.average=options.average??previous?.average??false;
+ const comparePeriods=isCompare&&first>=(last-first+1);
+ detail={kind,key,id,first,last,metric:options.metric||(comparePeriods?'cumulative':'current'),sort:comparePeriods?'net':'total',dir:-1};
+ detail.average=options.average??previous?.average??true;
  const names=[...new Set(options.names||[])].filter(n=>!isPinned(n)&&canCompare(n));
  detail.selected=(isCompare?(names.length?names:initialPeers(id,options.lead)):[key,...names]).slice(0,linePalette.length);
  if(!isCompare){
   const candidates=companyView()?[...timeline.orgs.values()]:groupMembers();
-  const ranked=sortKnown(candidates.filter(p=>p.name!==key).map(p=>compareValues(p,first,edge)),'total');
+  const ranked=sortKnown(candidates.filter(p=>p.name!==key).map(p=>compareValues(p,first,last)),'total');
   detail.suggestions=ranked.slice(0,4).map(r=>r.name);
  }
  if(!options.restore){
@@ -112,8 +115,7 @@ function readRoute(){
   const [kind,raw]=path.split('/');
   const key=decodeURIComponent(raw),params=new URLSearchParams(fields||'');
   setRegistry(params.get('source')||boardRegistry());
-  const bounds={restore:true,end:latest()};
-  bounds.average=params.get('avg')==='7';
+  const bounds={restore:true,average:params.get('avg')!=='0'};
   const a=timeline.days.indexOf(params.get('from')),b=timeline.days.indexOf(params.get('to'));
   if(a>=0&&b>=a){bounds.first=a;bounds.last=b}
   if(Object.hasOwn(chartTypes,params.get('metric')))bounds.metric=params.get('metric');
@@ -146,15 +148,21 @@ function timeControls(){
  ${button('dates',icon('date',17)+daySpan(detail.first,detail.last)+icon('down',15),'dateOpen','aria-label="自定义起止日期"')}
  ${button('later',icon('right',16),'dateSlide','aria-label="后移一个周期" '+(detail.last===max?'disabled':''))}
  </div>
- <div class="quickDays">${options.map(n=>button('days',n+' 天','',`data-num="${n}" aria-pressed="${len===n}"`)).join('')}${button('all','全部','','aria-pressed="'+(detail.first===0&&detail.last===max)+'"')}</div>
+ <div class="quickDays">${options.map(n=>button('days',n+' 天','',`data-num="${n}" aria-pressed="${len===n}"`)).join('')}${button('all','全部','','aria-pressed="'+fullHistory()+'"')}</div>
  ${button('latest','最新','toToday',detail.last===max?'disabled':'')}
  ${registryTabs()}
- <span class="previous">本期 ${len} 天　${start?'对比 '+start:'没有完整的前期记录'}</span></div>`;
+ <span class="previous">${fullHistory()?'全部 '+len+' 天':'本期 '+len+' 天　'+(start?'对比 '+start:'没有完整的前期记录')}</span></div>`;
 }
 function statCards(r){
  const val=(label,n,note='',cls='')=>`<div><span>${label}</span><b class="${cls}">${n}</b><small>${note}</small></div>`;
 
  const amount=n=>r.item.untracked?'未跟踪 '+registryName()+' 包':n==null?'无完整记录':dec(n)+' 次';
+ if(fullHistory()){
+  const mean=r.total==null?null:r.total/lengthOf();
+  return `<div class="dFacts allFacts">
+  ${val('累计下载量',noun(r.total),amount(r.total))}
+  ${val('日均下载量',noun(mean),amount(mean))}</div>`;
+ }
  return `<div class="dFacts">
  ${val('本期下载量',noun(r.total),amount(r.total))}
  ${val('前期下载量',noun(r.before),amount(r.before))}
@@ -219,7 +227,8 @@ function drawDetail(){
  const launches=org||registry==='pypi'?[]:rows.filter(r=>past.records[r.name]?.npmLaunch>from);
  if(launches.length)warnings.push(launches.map(r=>esc(r.name)+' 的 npm 包于 '+fmtDate(past.records[r.name].npmLaunch)+' 发布。').join('')+'发布前 npm 记录为零，环比可能受低基数影响。');
  if(registry!=='pypi'&&rows.some(r=>r.name==='Inngest'))warnings.push('Inngest 的 npm 记录中有长段零值，解读增幅时需留意。');
- if(comparison)warnings.push('没有完整记录的区间不计算净增和环比。');
+ if(fullHistory())warnings.push('选择较短的时段可查看净增和环比。');
+ else if(comparison)warnings.push('没有完整记录的区间不计算净增和环比。');
 
  const missing=rows.filter(r=>r.item.untracked);
  if(missing.length)warnings.unshift(missing.map(r=>esc(r.name)).join('、')+' 未跟踪 '+registryName()+' 主包，未计为零。');
@@ -228,7 +237,7 @@ function drawDetail(){
   if(outside.length)warnings.push(outside.map(r=>esc(r.name)).join('、')+' 不属于当前赛道，保留勾选但不参与全量对比。');
   const gaps=detail.base.current.filter(v=>v==null).length;
   if(gaps)warnings.push('本期有 '+gaps+' 天的全量数据不完整，对应日期留空，不计算整期占比。');
-  else if(detail.base.before==null)warnings.push('前期全量记录不完整，暂不计算占比变化。');
+  else if(!fullHistory()&&detail.base.before==null)warnings.push('前期全量记录不完整，暂不计算占比变化。');
  }
  const help=detail.average?averageHelp():detail.metric==='share'?'折线显示每日下载量占'+(org?'母公司榜合计':'赛道总量')+'的比例。图例按整期计算，勾选只影响曲线显示。':
   detail.metric==='current'?'按天汇总 '+(registry==='total'?'npm 和 PyPI':registryName())+' 主包下载量。':detail.metric==='diff'?'当天下载量减去 '+lengthOf()+' 天前的下载量。':'每天与 '+lengthOf()+' 天前比较，逐日累加差额。曲线终点就是本期净增。';
@@ -435,14 +444,18 @@ function drawPeerRows(){
  const groupNames=group.map(g=>g.name);
  const names=org?groupNames:[...new Set([...groupNames,...detail.selected])];
  const shares=!org&&detail.metric==='share',stats=names.map(projectStats);
+ const all=fullHistory();
+ if(all&&['before','net','growth','shareChange'].includes(detail.sort))detail.sort=shares?'periodShare':'total';
  if(shares)applyShares(stats,detail.base);
  if(shares&&['net','growth'].includes(detail.sort))detail.sort='periodShare';
- if(!shares&&['periodShare','shareChange'].includes(detail.sort))detail.sort=peers?'net':'total';
+ if(!shares&&['periodShare','shareChange'].includes(detail.sort))detail.sort=peers&&!all?'net':'total';
  const rows=sortKnown(stats,detail.sort,detail.dir);
  const max=Math.max(1,...rows.map(r=>Math.abs(r.net||0)));
  const hdr=(key,text)=>`<th aria-sort="${detail.sort===key?(detail.dir===1?'ascending':'descending'):'none'}">${button('sort',text+icon(detail.sort===key?'down':'sort',14),'colSort',`data-by="${key}"`)}</th>`;
  const header=org?'产品线明细':peers||names.length>groupNames.length?'项目明细':'同赛道项目';
- const info=org?'单独推定的产品线只计入母公司汇总。':shares?'占比变化以百分点表示，勾选只影响上方曲线。':'勾选项目更新上方曲线，点击项目名称查看详情。';
+ const info=org?'单独推定的产品线只计入母公司汇总。':shares?'勾选只影响上方曲线，分母为当前赛道全量。':'勾选项目更新上方曲线，点击项目名称查看详情。';
+ const columns=all?hdr('total','累计下载量')+(shares?hdr('periodShare','占比'):'<th>日均下载量</th>'):
+  hdr('total','本期')+hdr('before','前期')+(shares?hdr('periodShare','占比')+hdr('shareChange','变化'):hdr('net','净增')+hdr('growth','环比'));
  const body=rows.map(r=>{
   const isSelf=!org&&isPinned(r.name);
   const choose=org?'':peerCheckbox(r.name);
@@ -451,13 +464,20 @@ function drawPeerRows(){
   const cls=r.net>0?'pos':r.net<0?'neg':'';
   const bar=r.net==null?'':`<span class="netBar"><i style="width:${Math.abs(r.net)/max*50}%;${r.net<0?'right':'left'}:50%"></i></span>`;
   const pp=r.shareChange;
-  const shareCells=shares?`<td>${esc(formatShare(r.periodShare))}</td><td class="${pp>0?'pos':pp<0?'neg':''}">${pp==null?'—':sign(+pp.toFixed(2))+dec(Math.abs(pp),2)}</td>`:'';
+  let cells=all?'':`<td title="${plain(r.before)}">${noun(r.before)}</td>`;
+  if(shares){
+   cells+=`<td>${esc(formatShare(r.periodShare))}</td>`;
+   if(!all)cells+=`<td class="${pp>0?'pos':pp<0?'neg':''}">${pp==null?'—':sign(+pp.toFixed(2))+dec(Math.abs(pp),2)}</td>`;
+  }else if(all){
+   cells+=`<td>${r.total==null?'—':noun(r.total/lengthOf())}</td>`;
+  }else{
+   cells+=`<td title="${plain(r.net)}"><div class="netCell ${cls}">${bar}<b>${signed(r.net)}</b></div></td><td>${delta(r.growth,1)}</td>`;
+  }
   return `<tr class="${isSelf?'selfRow':''}" ${isSelf?'':'data-peek="'+esc(r.name)+'"'}><td><div class="peerLabel">${choose}${isSelf?'<span class="selfTitle">'+title+'</span>':'<button data-project="'+esc(r.name)+'">'+title+'</button>'}</div></td>
-  <td title="${plain(r.total)}">${noun(r.total)}</td><td title="${plain(r.before)}">${noun(r.before)}</td>${shares?shareCells:`<td title="${plain(r.net)}"><div class="netCell ${cls}">${bar}<b>${signed(r.net)}</b></div></td>
-  <td>${delta(r.growth,1)}</td>`}</tr>`;
+  <td title="${plain(r.total)}">${noun(r.total)}</td>${cells}</tr>`;
  }).join('');
  region.innerHTML=`<div class="peerHeading"><div><h2>${header}</h2><span>${info}</span></div>${peers?button('csv',icon('download',16)+'导出所选','quiet'):''}</div>
- <div class="rowFrame"><table class="compareRows"><thead><tr><th>${org?'产品线':'项目'}</th>${hdr('total','本期')+hdr('before','前期')+(shares?hdr('periodShare','占比')+hdr('shareChange','变化'):hdr('net','净增')+hdr('growth','环比'))}</tr></thead><tbody>${body}</tbody></table></div>`;
+ <div class="rowFrame"><table class="compareRows${all?' allRows':''}"><thead><tr><th>${org?'产品线':'项目'}</th>${columns}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 function changeDetail(resetFocus=false){
  drawDetail();saveLink();if(resetFocus)window.scrollTo(0,0);
@@ -593,7 +613,7 @@ function compareSelection(){
   goDetail('compare',detail.id,{names:detail.selected,metric:detail.metric});return;
  }
  const id=detail?.id||(tab==='sector'?sector:2);
- goDetail('compare',id,{end:report.end,lead:detail?.id?detail.key:null});
+ goDetail('compare',id,{lead:detail?.id?detail.key:null});
 }
 $('#compareNav').onclick=compareSelection;
 window.addEventListener('popstate',readRoute);
