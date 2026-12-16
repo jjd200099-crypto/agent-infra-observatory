@@ -43,3 +43,21 @@ function compareValues(item,first,last){
 function sortKnown(rows,key,direction=-1){
  return [...rows].sort((a,b)=>a[key]==null?(b[key]==null?0:1):b[key]==null?-1:(a[key]-b[key])*direction);
 }
+
+const trendDays=180;
+function weekMean(values,index){
+ if(index<6||index>=values.length)return null;
+ const total=completeSum(values.slice(index-6,index+1));
+ return total==null?null:total/7;
+}
+function leaderTrend(values,last){
+ return Array.from({length:trendDays},(_,i)=>weekMean(values,last-trendDays+1+i));
+}
+function tracePath(arr,x,y){
+ let d='',started=false;
+ arr.forEach((v,i)=>{
+  if(v==null){started=false;return}
+  d+=(started?'L':'M')+x(i).toFixed(2)+' '+y(v).toFixed(2);started=true;
+ });
+ return d;
+}

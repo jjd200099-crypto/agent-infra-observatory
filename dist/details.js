@@ -1,5 +1,4 @@
 "use strict";
-let timeline=joinArchive();
 let detail=null;
 let currentChart=null;
 const boardTitle=document.title;
@@ -91,7 +90,7 @@ function showBoard(next,restore=false){
  scrollTo(0,restore?history.state?.scrollY||0:0);
 }
 function readRoute(){
- if(!location.hash){if(detail)showBoard(mode,true);return}
+ if(!location.hash||location.hash==='#ranks'){if(detail)showBoard(mode,true);return}
  try{
   const [path,fields]=location.hash.slice(1).split('?');
   const [kind,raw]=path.split('/');
@@ -229,14 +228,6 @@ function axisLabel(n){
 function plotStep(span){
  const base=10**Math.floor(Math.log10(span/4));
  return Math.max(1,[1,2,2.5,5,10].map(k=>base*k).find(x=>x>=span/4)||base*10);
-}
-function tracePath(arr,x,y){
- let d='',started=false;
- arr.forEach((v,i)=>{
-  if(v==null){started=false;return}
-  d+=(started?'L':'M')+x(i).toFixed(2)+' '+y(v).toFixed(2);started=true;
- });
- return d;
 }
 function drawTimeline(){
  if(!detail)return;

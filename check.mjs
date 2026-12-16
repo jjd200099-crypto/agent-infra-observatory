@@ -49,6 +49,24 @@ const {days,projects,orgs}=joinArchive();
 assert(days.length>=365);
 assert.equal(projects.size,208);
 assert.equal(orgs.size,10);
+for(const report of [original,rolling(historyData.days[55]),rolling(days.at(-1))]){
+ const last=days.indexOf(report.end);
+ for(const {lead} of report.cats){
+  const values=projects.get(lead).values;
+  const line=leaderTrend(values,last);
+  assert.equal(line.length,180);
+  for(const i of [0,89,179]){
+   const end=last-179+i,week=completeSum(values.slice(end-6,end+1));
+   assert.equal(line[i],week==null?null:week/7,lead+' on '+days[end]);
+  }
+  assert(line.some(Number.isFinite),lead);
+ }
+}
+assert.equal(weekMean([0,0,0,0,0,0,0],6),0);
+assert.equal(weekMean([0,0,null,0,0,0,0],6),null);
+assert.equal(weekMean([2,2,2,2,2,2],5),null);
+assert.equal(tracePath([1,null,3],i=>i,y=>y),'M0.00 1.00M2.00 3.00');
+console.log('Validated 180-day leader trends and gaps.');
 for(const [name,end,length,total,before,net] of reference){
  const i=days.indexOf(end);
  const check=compareValues(projects.get(name),i-length+1,i);

@@ -56,6 +56,47 @@ body:has(dialog[open]){overflow:hidden}dialog{border:0;border-radius:18px;box-sh
 @media(max-width:385px){#navStrip button{font-size:.78rem}.export{font-size:.75rem}.export svg{display:none}.changes th{font-size:.72rem}.changes .rowTitle{font-size:.84rem}.growth{width:18%}}
 
 
+/* First-place project and its trailing 180-day download trend */
+.mobileTrendHead{display:none}
+.leadLine{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) clamp(86px,9.2vw,120px);gap:12px}
+.leadLine .leader{min-width:0;overflow-wrap:anywhere;line-height:1.35;justify-self:start}
+.leadLine>span{text-align:center}
+.spark{width:100%;height:40px;color:#4777e7;line-height:0;border-radius:5px}
+.spark svg{width:100%;height:32px;overflow:visible;fill:currentColor}
+.spark path{stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round}
+.spark:hover,.spark:focus-visible{color:#154fd6}
+.noTrend{font-size:.8rem;color:var(--muted)}
+@media(min-width:721px){
+ .cats .rankcol{width:6%}.cats .maincol{width:21%}.cats .countcol{width:9%}
+ .cats .leadcol{width:34%}.cats .growth{width:12%}
+}
+@media(min-width:721px) and (max-width:1000px){
+ .cats th,.cats td{padding-inline:7px}.cats .maincol{width:20%}.cats .leadcol{width:36%}
+ .leadLine{gap:7px}.leadLine .leader{gap:7px}
+}
+@media(max-width:720px){
+ .cats,.cats thead,.cats tbody{display:block}
+ .cats tr{display:grid;grid-template-columns:36px minmax(0,1fr) 22% 19%;align-items:center}
+ .cats td,.cats th{width:auto;height:auto;border:0;padding:0 4px}
+ .cats thead tr{background:#f6f8fc;border-radius:8px;min-height:38px}
+ .cats tbody tr{padding:9px 0 6px;border-bottom:1px solid #e9edf3;row-gap:2px}
+ .cats .rowTitle{padding:0}.cats .rankcol{font-size:.74rem}
+ .cats .growth{padding-right:6px}.cats .valcol,.cats .growth{grid-row:1}
+ .cats .valcol{grid-column:3}.cats .growth{grid-column:4}
+ .cats td.leadcol{display:block;grid-column:2/-1;grid-row:2}
+ .leadLine{grid-template-columns:minmax(0,1fr) clamp(90px,29vw,125px);gap:8px}
+ .leadLine .leader{font-size:.79rem;gap:6px;font-weight:480;color:#576982}
+ .leadLine .logo,.leadLine .monoLogo{width:17px;height:17px;border-radius:4px}
+ .spark{height:30px}.spark svg{height:26px}.spark path{stroke-width:1.5}
+ .mobileTrendHead{display:inline;font-size:.73rem}
+}
+@media(max-width:370px){
+ .cats tr{grid-template-columns:30px minmax(0,1fr) 24% 21%}
+ .cats th,.cats td{padding-inline:2px}.cats .delta,.cats .value b{font-size:.8rem}
+ .cats .delta i{display:none}.cats .growth{padding-right:3px}
+ .mobileTrendHead{font-size:.69rem}
+}
+
 /* Project pages and peer comparisons */
 #detail{padding:25px 0 32px;font-variant-numeric:tabular-nums}
 .trail,.detailTop,.detailName,.detailName h1,.detailActions,.timeTools,.pickDates,.quickDays,.metricTabs,.seriesTop,.seriesLegend,.chartNote,.peerHeading,.peerHeading>div,.detailFoot,.railInfo,.peerLabel,.peerLabel button,.selfTitle,.netCell,.chosen,.peerPickList label,.pickerFooter,.dateFoot,#dateForm>div{display:flex;align-items:center}

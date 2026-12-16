@@ -1,4 +1,5 @@
 "use strict";
+const timeline=joinArchive();
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icons={
@@ -104,9 +105,31 @@ function drawMap(){
  }
  place(report.cats,0,0,W,H);map.innerHTML=tiles.join('');
 }
+function leaderLine(name){
+ const last=timeline.days.indexOf(report.end);
+ const points=leaderTrend(timeline.projects.get(name).values,last);
+ const known=points.filter(v=>v!=null);
+ if(!known.length)return '<span class="noTrend">暂无数据</span>';
+ const min=Math.min(...known),max=Math.max(...known);
+ const x=i=>3+114*i/(trendDays-1);
+ const y=v=>min===max?16:28-24*(v-min)/(max-min);
+ const path=tracePath(points,x,y);
+ const dot=points.at(-1)==null?'':`<circle cx="117" cy="${y(points.at(-1)).toFixed(2)}" r="2.2"/>`;
+ const label=esc(name)+' 近 180 天下载走势，按 7 日移动平均显示。查看每日下载量';
+ return `<button type="button" class="spark" data-project="${esc(name)}" data-spark aria-label="${label}">
+ <svg viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true">
+ <path d="${path}" fill="none" stroke="currentColor" vector-effect="non-scaling-stroke"/>${dot}</svg></button>`;
+}
 function showTip(el,px,py){
  const tip=$('#tip');
- if(el.dataset.tip){
+ if(el.hasAttribute('data-spark')){
+  const name=el.dataset.project,last=timeline.days.indexOf(report.end);
+  const rect=el.querySelector('svg').getBoundingClientRect();
+  const fraction=px==null?1:Math.min(1,Math.max(0,((px-rect.left)/rect.width*120-3)/114));
+  const day=last-Math.round((1-fraction)*(trendDays-1));
+  const value=weekMean(timeline.projects.get(name).values,day);
+  tip.innerHTML=`<b>${esc(name)}</b><div>${fmtDate(timeline.days[day])} · 7 日均下载</div><div>${value==null?'无完整记录':dec(value)+' 次'}</div>`;
+ }else if(el.dataset.tip){
   const c=category(+el.dataset.tip);
   tip.innerHTML='<b>'+esc(c.name)+'</b><div>'+compact(c.v)+'次 · 占 '+pct(c.v/report.v*100)+'</div><div>环比 '+change(c.g,live()?1:0)+'　第一名 '+esc(c.lead)+'</div>';
  }else{
@@ -146,15 +169,15 @@ function drawTable(){
  $('#filters').innerHTML=sub?'<div class="subhead"><div class="sectorControl"><button class="smallbtn" data-step="-1" aria-label="上一赛道">'+icon('left')+'</button><label class="selectBox"><select id="sectorSelect" aria-label="切换赛道">'+report.cats.map(c=>'<option '+(c.id===sector?'selected ':'')+'value="'+c.id+'">'+esc(c.name)+'</option>').join('')+'</select>'+icon('down',16)+'</label><button class="smallbtn" data-step="1" aria-label="下一赛道">'+icon('right')+'</button></div><span>'+(live()?'可复算 '+focus.count+' 个项目':'共 '+focus.count+' 个项目，原榜列出下载量达 100 万次的前 '+focus.rows.length+' 个')+'</span><button class="btn primarybtn peerLink" data-sector="'+sector+'">'+icon('trend',16)+'对比净增</button></div>':notes[tab]?'<p class="note">'+notes[tab]+'</p>':'';
  const label=(key,name)=>'<button data-sort="'+key+'"><span class="fullHead">'+name+'</span><span class="tinyHead">'+({v:'下载（万）',d:'增量（万）',g:'环比',count:'项目数'}[key])+'</span>'+icon(sortBy===key?'down':'sort',14)+'</button>';
  const col=(key,name,cls='')=>'<th class="'+cls+(sortBy===key?' sorted':'')+'" aria-sort="'+(sortBy===key?(direction===1?'ascending':'descending'):'none')+'">'+label(key,name)+'</th>';
- const head='<tr><th class="rankcol">排名</th><th class="maincol">'+(isCat?'赛道':org?'母公司':'项目')+'</th>'+
- (isCat?col('count','项目数','countcol')+'<th class="leadcol">赛道第一</th>':sub?'':org?'<th class="leadcol">计入的产品线</th>':'<th class="leadcol">赛道</th>')+
+ const head='<tr><th class="rankcol">排名</th><th class="maincol">'+(isCat?'赛道<span class="mobileTrendHead"> · 第一名近 180 天</span>':org?'母公司':'项目')+'</th>'+
+ (isCat?col('count','项目数','countcol')+'<th class="leadcol"><div class="leadLine">赛道第一<span title="赛道第一近 180 天的 SDK 下载量，按 7 日移动平均显示">近 180 天走势</span></div></th>':sub?'':org?'<th class="leadcol">计入的产品线</th>':'<th class="leadcol">赛道</th>')+
  col('v','下载量（万次）','valcol')+(diff?col('d','增量（万次）','diffcol'):'')+col('g','较前 28 天','growth')+'<th class="endcol"></th></tr>';
  const rows=list.map(r=>{
   const action=isCat?'data-sector="'+r.id+'"':(org?'data-org':'data-project')+'="'+esc(r.name)+'"';
   const label=isCat?esc(r.name):logo(r.name)+esc(r.name);
-  const secondary=isCat?r.lead:org?r.parts.length+' 条产品线':cat(r.id);
-  return '<tr '+action+'><td class="rankcol"><span class="number r'+r.rank+'">'+r.rank+'</span></td><td class="maincol"><button class="rowTitle">'+label+'</button><span class="minor">'+esc(secondary)+'</span></td>'+
-  (isCat?'<td class="countcol">'+r.count+'</td><td class="leadcol"><button data-project="'+esc(r.lead)+'" class="leader">'+logo(r.lead)+esc(r.lead)+'</button></td>':sub?'':'<td class="leadcol">'+(org?'<div class="parts">'+r.parts.map(esc).join('、')+'</div>':'<button class="textlink" data-sector="'+r.id+'">'+esc(cat(r.id))+'</button>')+'</td>')+
+  const secondary=isCat?'':'<span class="minor">'+esc(org?r.parts.length+' 条产品线':cat(r.id))+'</span>';
+  return '<tr '+action+'><td class="rankcol"><span class="number r'+r.rank+'">'+r.rank+'</span></td><td class="maincol"><button class="rowTitle">'+label+'</button>'+secondary+'</td>'+
+  (isCat?'<td class="countcol">'+r.count+'</td><td class="leadcol"><div class="leadLine"><button data-project="'+esc(r.lead)+'" class="leader">'+logo(r.lead)+esc(r.lead)+'</button>'+leaderLine(r.lead)+'</div></td>':sub?'':'<td class="leadcol">'+(org?'<div class="parts">'+r.parts.map(esc).join('、')+'</div>':'<button class="textlink" data-sector="'+r.id+'">'+esc(cat(r.id))+'</button>')+'</td>')+
   '<td class="valcol"><div class="value"><div class="meter"><div style="width:'+r.v/max*100+'%"></div></div><b>'+dec(r.v,live()&&r.v<100?1:0)+'</b></div></td>'+
   (diff?'<td class="diffcol">'+sign(r.d)+dec(Math.abs(r.d),live()&&Math.abs(r.d)<100?1:0)+'</td>':'')+
   '<td class="growth">'+delta(r.g,live()?1:0)+'</td><td class="endcol">'+icon('right',15)+'</td></tr>';
@@ -179,6 +202,7 @@ function modal(title,content,kind=''){
 }
 function methodology(){
  modal('统计口径','<div class="copy"><h3>怎样衡量使用量</h3><p>每个项目在 npm 和 PyPI 各选至多一个主 SDK，合计连续 28 天的下载量，与此前 28 天比较。持续集成（CI）和间接依赖也会产生下载，因此不能据此推算用户数、API 调用次数或收入。</p>'+
+ '<h3>赛道第一的 180 天走势</h3><p>折线跟踪本期排名第一的项目，截止日与榜单一致。每个点是当天及此前 6 天的日均下载量。各行单独缩放，方便看走势。点击折线可查看这 180 天的每日下载量。</p>'+
  '<h3>原文榜单</h3><p>沿用郎瀚威 Will 的 <a href="'+reportURL+'" target="_blank" rel="noopener">2026 年 11 月榜单</a>。本期为 11 月 7 日至 12 月 4 日，对比 10 月 10 日至 11 月 6 日。文章标注的“近 30 天”实际为 28 天。数字按原图取整，增量与增速也取自原图。</p>'+
  '<p>原文统计 707 个项目。27 个分榜各列至多 10 个下载量达 100 万次的项目，共列出 184 个。计入变动榜后可识别 '+original.all.length+' 个项目。赛道合计包含未列名项目。</p>'+
  '<h3>滚动追踪</h3><p>本站从 <a href="https://github.com/npm/registry/blob/main/docs/download-counts.md" target="_blank" rel="noopener">npm 下载统计</a> 和 <a href="https://clickpy.clickhouse.com/" target="_blank" rel="noopener">ClickPy 的 PyPI 日表</a> 独立复算。作者没有公开完整包名表，本站按项目与 SDK 的对应关系筛选，只纳入本期下载量和环比均能按原图精度复现的 '+original.all.length+' 个项目，约占原期总下载量的 96.2%。ClickPy 数据未另外剔除镜像下载。</p><p>包名由本站推定。多个组合均能匹配时，优先选用包数较少的组合。点击项目可查包名和逐日记录。详情页的净增等于本期下载量减去紧接本期之前、天数相同的上一期下载量。累计净增是从所选区间首日开始，逐日累加两期对应日的差额。</p>'+
@@ -257,6 +281,10 @@ document.addEventListener('click',e=>{
  else if(d.tab)selectBoard(d.tab,null,false);
  else if(d.sector)openSector(+d.sector);
  else if(d.org)openCompany(d.org);
+ else if(el.hasAttribute('data-spark')){
+  const last=timeline.days.indexOf(report.end);
+  goDetail('project',d.project,{first:Math.max(0,last-trendDays+1),last,metric:'current'});
+ }
  else if(d.project)openProject(d.project);
  else if(d.step){const arr=report.cats;selectBoard('sector',arr[(arr.indexOf(category(sector))+arr.length+Number(d.step))%arr.length].id,false)}
  else if(d.date)chooseDate(d.date);
@@ -277,10 +305,10 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Escape')hideTip();
 });
 document.addEventListener('pointermove',e=>{
- const el=e.target.closest('[data-tip],[data-day]');
+ const el=e.target.closest('[data-tip],[data-day],[data-spark]');
  if(el&&e.pointerType!=='touch')showTip(el,e.clientX,e.clientY);else hideTip();
 });
-document.addEventListener('focusin',e=>{if(e.target.dataset.tip&&e.target.matches(':focus-visible'))showTip(e.target);else hideTip()});
+document.addEventListener('focusin',e=>{if(e.target.matches('[data-tip]:focus-visible,[data-spark]:focus-visible'))showTip(e.target);else hideTip()});
 document.addEventListener('scroll',hideTip,true);
 overlay.addEventListener('close',()=>{hideTip();document.body.append($('#tip'))});
 
