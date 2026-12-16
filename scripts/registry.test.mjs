@@ -9,7 +9,7 @@ for (const file of ['issue', 'sample', 'data', 'past', 'timeline']) {
   const path = new URL('../dist/' + file + '.js', import.meta.url);
   vm.runInContext(readFileSync(path, 'utf8'), ctx, {filename: path.pathname});
 }
-const {rolling, joinArchive, compareValues, groupShares} = ctx;
+const {rolling, joinArchive, compareValues, fullComparison, applyShares} = ctx;
 const end = '2026-12-14';
 const registries = ['npm', 'pypi', 'total'];
 const reports = registries.map(r => rolling(end, r));
@@ -59,38 +59,101 @@ test('LangChain company includes LangMem only where it is tracked', () => {
   assert.deepEqual(reports.map(r => downloads(r.orgs.find(o => o.name === 'LangChain').v)), orgs.map(o => o.total));
 });
 
-test('untracked sources yield nulls and cannot participate in shares', () => {
+test('untracked sources yield nulls, not zero downloads', () => {
   const [npm, py] = archives;
   for (const row of [period(npm, 'LangMem'), period(py, 'Vercel AI SDK'), period(py, 'Vercel', 'orgs')]) {
     assert.equal(row.item.untracked, true);
     assert.ok(row.current.every(x => x === null));
     assert.deepEqual([row.total, row.before, row.net, row.growth], [null, null, null, null]);
-    assert.equal(groupShares([period(py, 'Exa'), row]), false);
   }
 });
 
-// Two days in each period. The denominator is the whole selection on each date.
-const pair = (...series) => series.map(values => compareValues({values}, 2, 3));
-test('period shares use summed downloads and changes are percentage points', () => {
-  const rows = pair([1, 1, 1, 5], [3, 3, 1, 1]);
-  assert.equal(groupShares(rows), true);
-  assert.deepEqual(rows.map(r => r.periodShare), [75, 25]);
-  assert.deepEqual(rows.map(r => r.shareChange), [50, -50]);
-  assert.equal(rows[0].share[0], 50);
-  assert.equal(rows[0].share[1], 5 / 6 * 100);
-  assert.equal(groupShares(rows.slice(0, 1)), false);
+const baseline = (a, kind, id) => {
+  const last = a.days.indexOf(end);
+  return fullComparison(a, kind, id, last - 27, last);
+};
+function near(actual, expected) {
+  assert.ok(Number.isFinite(actual) && Math.abs(actual - expected) < 1e-8, actual + ' ≠ ' + expected);
+}
+function excluded(row) {
+  assert.equal(row.inScope, false);
+  assert.deepEqual([row.periodShare, row.shareChange], [null, null]);
+  assert.deepEqual([...row.share], Array(row.current.length).fill(null));
+}
+
+test('Exa uses every tracked search project regardless of selected peers', () => {
+  for (const [a, count, total, before, share, change] of [
+    [archives[2], 7, 72094087, 73141509, 16.617980057, 0.733645486],
+    [archives[0], 6, 51300583, 49677629, 11.678222058, 1.394661625],
+    [archives[1], 7, 20793504, 23463880, 28.805077778, 1.062807531]
+  ]) {
+    const single = period(a, 'Exa');
+    const peers = ['Exa', 'Tavily', 'Algolia', 'Supabase', 'LangMem', 'You.com'].map(n => period(a, n));
+    for (const [kind, rows] of [['project', [single]], ['compare', peers]]) {
+      const base = baseline(a, kind, 14);
+      assert.deepEqual([base.names.size, base.total, base.before], [count, total, before]);
+      applyShares(rows, base);
+      assert.equal(rows[0].inScope, true);
+      near(rows[0].periodShare, share);
+      near(rows[0].shareChange, change);
+      rows[0].share.forEach((pct, i) => near(pct, rows[0].current[i] / base.current[i] * 100));
+    }
+    assert.deepEqual([...peers[0].share], [...single.share]);
+    excluded(peers[3]); // Supabase belongs to another sector.
+    excluded(peers[4]); // LangMem only contributes to its parent company.
+    if (a === archives[0]) excluded(peers[5]); // No npm package for You.com.
+    else assert.equal(peers[5].inScope, true);
+  }
 });
 
-test('missing observations and zero denominators do not create spurious shares', () => {
-  const missing = pair([1, 1, 3, null], [1, 1, 1, 2]);
-  assert.equal(groupShares(missing), true);
-  assert.equal(missing[0].share[0], 75);
-  for (const r of missing) assert.deepEqual([r.share[1], r.periodShare, r.shareChange], [null, null, null]);
-  const zeroBefore = pair([0, 0, 0, 1], [0, 0, 0, 0]);
-  assert.equal(groupShares(zeroBefore), true);
-  assert.deepEqual(zeroBefore.map(r => r.periodShare), [100, 0]);
-  for (const r of zeroBefore) assert.deepEqual([r.share[0], r.shareChange, r.growth], [null, null, null]);
-  const zeroNow = pair([1, 1, 0, 0], [2, 1, 0, 0]);
-  assert.equal(groupShares(zeroNow), false);
-  for (const r of zeroNow) assert.deepEqual([r.total, r.periodShare, r.shareChange], [0, null, null]);
+test('company shares use all tracked parents, not namesake projects', () => {
+  for (const [a, count, total, before] of [
+    [archives[0], 10, 985341082, 890246201],
+    [archives[1], 9, 681036127, 620537117],
+    [archives[2], 10, 1666377209, 1510783318]
+  ]) {
+    const base = baseline(a, 'company', 0);
+    assert.deepEqual([base.names.size, base.total, base.before], [count, total, before]);
+    const org = period(a, 'LangChain', 'orgs'), vercel = period(a, 'Vercel', 'orgs');
+    applyShares([org, vercel], base);
+    near(org.periodShare, org.total / total * 100);
+    near(org.shareChange, org.periodShare - org.before / before * 100);
+    if (a === archives[1]) excluded(vercel);
+  }
+});
+
+test('an empty registry sector and id=0 project views have no eligible denominator', () => {
+  for (const [a, id, name] of [[archives[0], 26, 'Microsoft Presidio'], [archives[2], 0, 'LangMem']]) {
+    const base = baseline(a, 'project', id);
+    assert.equal(base.names.size, 0);
+    const row = period(a, name);
+    applyShares([row], base);
+    excluded(row);
+  }
+});
+
+test('a missing peer invalidates the affected date and period without shrinking the base', () => {
+  const a = archives[2], last = a.days.indexOf('2026-08-05');
+  const base = fullComparison(a, 'compare', 18, last - 1, last);
+  assert.ok(base.names.has('NeoSigma'));
+  assert.equal(base.total, null);
+  const row = compareValues(a.projects.get('Braintrust'), last - 1, last);
+  applyShares([row], base);
+  assert.equal(row.inScope, true);
+  near(row.share[0], row.current[0] / base.current[0] * 100);
+  assert.deepEqual([row.share[1], row.periodShare, row.shareChange], [null, null, null]);
+});
+
+test('zero or missing denominators do not turn into 0% or infinite changes', () => {
+  const names = new Set(['A']);
+  for (const before of [0, null]) {
+    const row = compareValues({name: 'A', values: [before, 0, 0, 1]}, 2, 3);
+    applyShares([row], {names, current: [0, 1], total: 1, before});
+    assert.deepEqual([...row.share], [null, 100]);
+    assert.deepEqual([row.periodShare, row.shareChange], [100, null]);
+  }
+  const row = compareValues({name: 'A', values: [1, 1, 0, 0]}, 2, 3);
+  applyShares([row], {names, current: [0, 0], total: 0, before: 2});
+  assert.deepEqual([...row.share], [null, null]);
+  assert.deepEqual([row.total, row.periodShare, row.shareChange], [0, null, null]);
 });

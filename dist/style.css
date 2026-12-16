@@ -183,7 +183,14 @@ tr[data-peek]{cursor:pointer}.seriesLegend .lineKey.peerKey:focus-visible{outlin
  #readout div{gap:4px}#readout strong{padding-left:4px}
 }
 
-/* Download source controls and shares of the selected group */
+/* Download source controls and full-sector shares */
+.shareScope{display:flex;align-items:center;gap:8px 15px;flex-wrap:wrap;margin-top:15px;padding:10px 13px;border-radius:8px;background:#f3f7ff;color:#4a6083;font-size:.87rem;line-height:1.45}
+.shareScope strong{font-weight:620;color:#2353c3}
+.shareScope span+span{padding-left:15px;border-left:1px solid #ced9ee}
+@media(max-width:720px){
+ .shareScope{font-size:.77rem;gap:3px 10px;padding:8px 10px;margin-top:10px}
+ .shareScope span+span{border:0;padding:0}
+}
 .registryTabs{display:inline-flex;align-items:center;flex-shrink:0;gap:2px;padding:3px;border-radius:9px;background:#eef2f9}
 .registryTabs button{padding:0 15px;height:32px;white-space:nowrap;font-size:.88rem;font-weight:560;border-radius:6px;color:#50617a}
 .registryTabs button[aria-pressed=false]:hover{color:var(--blue)}

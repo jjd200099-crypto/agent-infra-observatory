@@ -30,17 +30,25 @@ function joinArchive(registry='total'){
 function completeSum(vals){
  return vals.length&&vals.every(validNumber)?add(vals):null;
 }
-// Compare a fixed selection. Missing observations never shrink the denominator.
-function groupShares(rows){
- if(rows.length<2||rows.some(r=>r.item.untracked))return false;
- const total=completeSum(rows.map(r=>r.total)),before=completeSum(rows.map(r=>r.before));
- const daily=rows[0].current.map((_,i)=>completeSum(rows.map(r=>r.current[i])));
+// The denominator comes from the active registry and sector, never the checked rows.
+function fullComparison(archive,kind,id,first,last){
+ const companies=kind==='company';
+ const pool=companies?archive.orgs:archive.projects;
+ const members=[...pool.values()].filter(p=>!p.untracked&&(companies||(id>0&&p.id===id)));
+ const names=new Set(members.map(p=>p.name));
+ const values=archive.days.map((_,i)=>completeSum(members.map(p=>p.values[i])));
+ const {current,total,before}=compareValues({values},first,last);
+ return {names,values,current,total,before};
+}
+function applyShares(rows,base){
+ const ratio=(value,sum)=>value!=null&&sum>0?value/sum*100:null;
  for(const r of rows){
-  r.share=daily.map((sum,i)=>sum>0?r.current[i]/sum*100:null);
-  r.periodShare=total>0?r.total/total*100:null;
-  r.shareChange=before>0&&total>0?r.periodShare-r.before/before*100:null;
+  r.inScope=base.names.has(r.name);
+  r.share=base.current.map((sum,i)=>r.inScope?ratio(r.current[i],sum):null);
+  r.periodShare=r.inScope?ratio(r.total,base.total):null;
+  const prior=r.inScope?ratio(r.before,base.before):null;
+  r.shareChange=prior!=null&&r.periodShare!=null?r.periodShare-prior:null;
  }
- return daily.some(sum=>sum>0);
 }
 function compareValues(item,first,last){
  const length=last-first+1;
