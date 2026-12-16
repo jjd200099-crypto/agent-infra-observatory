@@ -157,3 +157,44 @@ test('zero or missing denominators do not turn into 0% or infinite changes', () 
   assert.deepEqual([...row.share], [null, null]);
   assert.deepEqual([row.total, row.periodShare, row.shareChange], [0, null, null]);
 });
+
+test('trailing weeks include pre-window days, preserve totals and use the full sector', () => {
+  for (const [a, firstAvg, lastAvg, lastNet, lastShare] of [
+    [archives[2], 440226.71, 445229.71, 5191.29, 16.531027],
+    [archives[0], 197118, 236294.71, 43004.57, 12.120167],
+    [archives[1], 243108.71, 208935, -37813.29, 28.094070]
+  ]) {
+    const row = period(a, 'Exa');
+    const base = baseline(a, 'compare', 14);
+    applyShares([row], base);
+    const snapshot = JSON.stringify(row);
+    const first = a.days.indexOf(end) - 27;
+    const curve = ctx.weeklyTrend(row, base, first);
+    assert.equal(curve.current.length, 28);
+    assert.equal(+curve.current[0].toFixed(2), firstAvg);
+    assert.equal(+curve.current.at(-1).toFixed(2), lastAvg);
+    assert.equal(+curve.diff.at(-1).toFixed(2), lastNet);
+    assert.equal(+curve.share.at(-1).toFixed(6), lastShare);
+    near(curve.cumulative.at(-1), curve.diff.reduce((a,b) => a+b, 0));
+    assert.equal(JSON.stringify(row), snapshot);
+  }
+});
+
+test('weekly curves respect missing days, zero counts and the comparison window', () => {
+  const values = Array(30).fill(10);
+  values[7] = null;
+  values.fill(0, 15, 22);
+  const row = {item:{values}, current:Array(16), inScope:true};
+  const curve = ctx.weeklyTrend(row, {values:Array(30).fill(20)}, 14);
+  assert.equal(curve.current[0], 10);
+  assert.equal(curve.previous[0], null);
+  assert.equal(curve.current[7], 0);
+  assert.equal(curve.share[7], 0);
+  assert.equal(curve.diff[7], null);
+  assert.equal(curve.current[8], 10/7);
+  const initial = ctx.weeklyTrend(row, {values:Array(30).fill(0)}, 0);
+  assert.ok(initial.current.slice(0,6).every(n => n === null));
+  assert.equal(initial.current[6], 10);
+  assert.ok(initial.current.slice(7,14).every(n => n === null));
+  assert.ok(initial.share.every(n => n === null));
+});

@@ -68,10 +68,33 @@ function sortKnown(rows,key,direction=-1){
 }
 
 const trendDays=180;
-function weekMean(values,index){
+function weekSum(values,index){
  if(index<6||index>=values.length)return null;
- const total=completeSum(values.slice(index-6,index+1));
+ return completeSum(values.slice(index-6,index+1));
+}
+function weekMean(values,index){
+ const total=weekSum(values,index);
  return total==null?null:total/7;
+}
+// Read from the full archive so the first visible day also gets a complete week.
+// Keep period totals and the sector membership independent of chart smoothing.
+function weeklyTrend(row,base,first){
+ const size=row.current.length,values=row.item.values;
+ const current=[],previous=[],diff=[],cumulative=[],share=[];
+ let sum=0;
+ for(let i=0;i<size;i++){
+  const day=first+i;
+  const now=weekSum(values,day),prior=weekSum(values,day-size);
+  const total=row.inScope?weekSum(base.values,day):null;
+  const delta=now==null||prior==null?null:now-prior;
+  current.push(now==null?null:now/7);
+  previous.push(prior==null?null:prior/7);
+  diff.push(delta==null?null:delta/7);
+  sum=sum==null||delta==null?null:sum+delta;
+  cumulative.push(sum==null?null:sum/7);
+  share.push(now!=null&&total>0?now/total*100:null);
+ }
+ return {current,previous,diff,cumulative,share};
 }
 function leaderTrend(values,last){
  return Array.from({length:trendDays},(_,i)=>weekMean(values,last-trendDays+1+i));

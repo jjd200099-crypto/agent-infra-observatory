@@ -115,6 +115,13 @@ body:has(dialog[open]){overflow:hidden}dialog{border:0;border-radius:18px;box-sh
 .dFacts{display:grid;grid-template-columns:repeat(4,1fr);padding:20px 0;margin-bottom:19px}
 .dFacts>div{display:flex;flex-direction:column;gap:5px;border-left:1px solid var(--line);padding:0 9%}.dFacts>div:first-child{border:none}.dFacts b{font-size:clamp(1.4rem,2.05vw,1.83rem);letter-spacing:-.035em;font-weight:640;line-height:1.4}
 .dFacts span,.dFacts small{color:var(--muted);font-size:.905rem}.dFacts small{font-size:.813rem;margin:0;text-align:left}
+.seriesTitle,.avgToggle{display:flex;align-items:center}
+.seriesTitle{gap:18px}
+.avgToggle{cursor:pointer;font-size:.88rem;color:#52617a;gap:7px;font-weight:500;min-height:32px;white-space:nowrap}
+.avgToggle:hover,.avgToggle:has(:checked){color:var(--blue)}
+.avgToggle input{margin:0;accent-color:var(--blue);width:16px;height:16px;cursor:pointer}
+@media(max-width:720px){.seriesTitle{gap:12px}.avgToggle{font-size:.82rem;gap:6px}}
+@media(max-width:540px){.seriesTitle{width:100%;justify-content:space-between}.seriesTop .metricTabs{width:100%}.seriesTop .metricTabs button{flex:1}}
 .seriesBox{padding:20px 25px 16px}#detail h2{font-size:1.17rem;font-weight:650;letter-spacing:-.02em}
 .seriesLegend{gap:8px 18px;flex-wrap:wrap;margin:12px 0 8px}.lineKey{display:inline-flex;align-items:center;gap:7px;color:#33435a;font-size:.9rem;min-height:26px;font-weight:510}.lineKey i,#readout i{width:10px;height:10px;border-radius:50%;background:var(--c);flex-shrink:0}.lineKey i.dashed{width:18px;height:0;border-radius:0;background:transparent;border-top:2px dashed #919bb5}
 .lineKey svg{color:#91a0b6}.lineKey:hover svg{color:var(--blue)}

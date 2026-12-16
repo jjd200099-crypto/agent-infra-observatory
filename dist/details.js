@@ -38,6 +38,7 @@ function detailHash(){
  query.set('from',timeline.days[detail.first]);query.set('to',timeline.days[detail.last]);
  for(const n of detail.selected)if(!isPinned(n))query.append('p',n);
  query.set('metric',detail.metric);
+ if(detail.average)query.set('avg','7');
  if(registry!=='total')query.set('source',registry);
  return '#'+detail.kind+'/'+encodeURIComponent(detail.key)+'?'+query.toString();
 }
@@ -66,6 +67,7 @@ function goDetail(kind,key,options={}){
  hideTip();
  const isCompare=kind==='compare';
  detail={kind,key,id,first,last:edge,metric:options.metric||(isCompare?'cumulative':'current'),sort:isCompare?'net':'total',dir:-1};
+ detail.average=options.average??previous?.average??false;
  const names=[...new Set(options.names||[])].filter(n=>!isPinned(n)&&canCompare(n));
  detail.selected=(isCompare?(names.length?names:initialPeers(id,options.lead)):[key,...names]).slice(0,linePalette.length);
  if(!isCompare){
@@ -111,6 +113,7 @@ function readRoute(){
   const key=decodeURIComponent(raw),params=new URLSearchParams(fields||'');
   setRegistry(params.get('source')||boardRegistry());
   const bounds={restore:true,end:latest()};
+  bounds.average=params.get('avg')==='7';
   const a=timeline.days.indexOf(params.get('from')),b=timeline.days.indexOf(params.get('to'));
   if(a>=0&&b>=a){bounds.first=a;bounds.last=b}
   if(Object.hasOwn(chartTypes,params.get('metric')))bounds.metric=params.get('metric');
@@ -187,6 +190,15 @@ function scopeSummary(){
  const total=base.total==null?'本期记录不全':'本期共 '+dec(base.total)+' 次下载';
  return `<div class="shareScope" aria-live="polite"><span><strong>${scope}</strong> · ${unit}全部 ${count}</span><span>${total}</span></div>`;
 }
+function averageHelp(){
+ const metrics={
+  current:'每个点显示当天及前 6 天的日均下载量。',
+  diff:'最近 7 天的日均下载量，减去 '+lengthOf()+' 天前对应 7 天的日均下载量。',
+  cumulative:'逐日累加平滑后的日均净增，曲线终点可能与实际净增不同。',
+  share:'每个点用最近 7 天的下载量除以同期'+(companyView()?'母公司榜合计。':'赛道总量。')
+ };
+ return metrics[detail.metric]+'图例和表格仍按所选区间统计。';
+}
 function drawDetail(){
  if(!detail)return;
  detail.base=fullComparison(timeline,detail.kind,detail.id,detail.first,detail.last);
@@ -218,7 +230,7 @@ function drawDetail(){
   if(gaps)warnings.push('本期有 '+gaps+' 天的全量数据不完整，对应日期留空，不计算整期占比。');
   else if(detail.base.before==null)warnings.push('前期全量记录不完整，暂不计算占比变化。');
  }
- const help=detail.metric==='share'?'折线显示每日下载量占'+(org?'母公司榜合计':'赛道总量')+'的比例。图例按整期计算，勾选只影响曲线显示。':
+ const help=detail.average?averageHelp():detail.metric==='share'?'折线显示每日下载量占'+(org?'母公司榜合计':'赛道总量')+'的比例。图例按整期计算，勾选只影响曲线显示。':
   detail.metric==='current'?'按天汇总 '+(registry==='total'?'npm 和 PyPI':registryName())+' 主包下载量。':detail.metric==='diff'?'当天下载量减去 '+lengthOf()+' 天前的下载量。':'每天与 '+lengthOf()+' 天前比较，逐日累加差额。曲线终点就是本期净增。';
  const metricTabs=Object.entries(chartTypes).filter(([id])=>id!=='share'||canShare).map(([id,name])=>button('metric',name,'',`data-kind="${id}" aria-pressed="${detail.metric===id}" ${!usable(id)?'disabled':''}`)).join('');
  panel.innerHTML=`
@@ -227,7 +239,9 @@ function drawDetail(){
  ${timeControls()}
  ${peers?'':statCards(rows[0])}
  <section class="seriesBox">
- <div class="seriesTop"><h2>${peers?'项目趋势':'下载趋势'}</h2><div class="metricTabs">${metricTabs}</div></div>
+ <div class="seriesTop"><div class="seriesTitle"><h2>${peers?'项目趋势':'下载趋势'}</h2>
+ <label class="avgToggle" title="用当天和前 6 天的数据平滑曲线"><input id="weekAverage" type="checkbox" ${detail.average?'checked':''}>7 日平均</label></div>
+ <div class="metricTabs">${metricTabs}</div></div>
  ${peers?'':trendPeers()}
  ${detail.metric==='share'?scopeSummary():''}
  <div class="seriesLegend" aria-live="polite">${chartLegend(rows)}</div>
@@ -286,10 +300,16 @@ function drawTimeline(){
  const current=detail.metric==='current',days=selectedDates(),len=days.length;
  const rows=visibleStats(),single=!peerView()&&rows.length===1;
  const shares=detail.metric==='share';
+ const curves=detail.average?rows.map(r=>weeklyTrend(r,detail.base,detail.first)):rows;
  const data=rows.map((r,i)=>({
   launch:!companyView()&&registry!=='pypi'&&(registry==='npm'||!r.item.py)&&past.records[r.name]?.npmLaunch,
-  title:single&&!shares?(current?'本期':chartTypes[detail.metric]):r.name,values:r[detail.metric],color:linePalette[i],untracked:r.item.untracked||(shares&&!r.inScope)
+  title:single&&!shares?(current?'本期':chartTypes[detail.metric]):r.name,values:curves[i][detail.metric],color:linePalette[i],untracked:r.item.untracked||(shares&&!r.inScope)
  })).filter(d=>!d.untracked);
+ if(detail.average&&data.length&&!data.some(d=>d.values.some(v=>v!=null))){
+  currentChart=null;
+  box.innerHTML='<div class="missingSeries"><b>暂无完整的 7 日数据</b><span>可更换日期或取消勾选“7 日平均”。</span></div>';
+  return;
+ }
  if(shares&&!data.some(d=>d.values.some(v=>v!=null))){
   currentChart=null;
   box.innerHTML=`<div class="missingSeries"><b>暂无可比数据</b><span>${data.length?'所选日期的全量数据缺失或为零。':'请勾选当前范围内有下载记录的项目，或切换下载来源。'}</span></div>`;
@@ -300,7 +320,7 @@ function drawTimeline(){
   box.innerHTML=`<div class="missingSeries"><b>未跟踪所选${companyView()?'公司':'项目'}的 ${registryName()} 主包</b><span>可以切回总量查看已收录的下载记录。</span></div>`;
   return;
  }
- if(single&&current&&rows[0].before!=null)data.push({title:'前期',launch:data[0].launch,values:rows[0].previous,color:'#949fba',previous:true});
+ if(single&&current&&rows[0].before!=null)data.push({title:'前期',launch:data[0].launch,values:curves[0].previous,color:'#949fba',previous:true});
  const numbers=data.flatMap(d=>d.values).filter(n=>n!=null);
  const low=Math.min(0,...numbers),high=Math.max(0,...numbers);
  const step=shares?(high>80?25:plotStep(Math.max(high,0.0004)*1e4)/1e4):plotStep(Math.max(high-low,4));
@@ -319,18 +339,18 @@ function drawTimeline(){
  }
  const strokes=data.map(({values,color,previous})=>{
   const path=tracePath(values,x,y);
-  const area=single&&!previous&&current&&values.every(validNumber)&&len>1?`<path d="${path}L${x(len-1)} ${bottom}H${x(0)}Z" fill="url(#plotFill)"/>`:'';
+  const area=single&&!previous&&current&&values.every(Number.isFinite)&&len>1?`<path d="${path}L${x(len-1)} ${bottom}H${x(0)}Z" fill="url(#plotFill)"/>`:'';
   const dots=values.map((v,i)=>v!=null&&(len<=7||i===len-1||(values[i-1]==null&&values[i+1]==null))?`<circle cx="${x(i)}" cy="${y(v)}" r="3.5" fill="${color}" stroke="#fff" stroke-width="1.5"/>`:'').join('');
   return area+`<path d="${path}" stroke="${color}" fill="none" stroke-width="${previous?1.9:len>120?1.75:2.45}" stroke-linecap="round" stroke-linejoin="round" ${previous?'stroke-dasharray="5 5"':''}/>${dots}`;
  }).reverse().join('');
- box.innerHTML=`<svg width="100%" height="100%" viewBox="0 0 ${W} ${H}" role="img" aria-label="${chartTypes[detail.metric]}">${grid.join('')}<defs><linearGradient id="plotFill" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#416bf6" stop-opacity=".17"/><stop offset="1" stop-color="#416bf6" stop-opacity=".01"/></linearGradient></defs>${strokes}<g id="crosshair"></g></svg><div id="readout" hidden></div>`;
+ box.innerHTML=`<svg width="100%" height="100%" viewBox="0 0 ${W} ${H}" role="img" aria-label="${chartTypes[detail.metric]}${detail.average?' · 7 日平均':''}">${grid.join('')}<defs><linearGradient id="plotFill" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#416bf6" stop-opacity=".17"/><stop offset="1" stop-color="#416bf6" stop-opacity=".01"/></linearGradient></defs>${strokes}<g id="crosshair"></g></svg><div id="readout" hidden></div>`;
  currentChart={i:len-1,show(i){
   this.i=Math.max(0,Math.min(len-1,i));i=this.i;
   const spot=x(i);
   const values=data.map(d=>({...d,v:d.values[i]}));
   $('#crosshair').innerHTML=`<line x1="${spot}" x2="${spot}" y1="${top}" y2="${bottom}" stroke="#7787aa" stroke-dasharray="3 3"/>`+values.filter(d=>d.v!=null).map(d=>`<circle cx="${spot}" cy="${y(d.v)}" r="4.3" stroke="white" stroke-width="1.8" fill="${d.color}"/>`).join('');
   const label=$('#readout');
-  label.innerHTML=`<b>${fmtDate(days[i])}</b>`+values.map(d=>`<div><i style="--c:${d.color}"></i><span>${esc(d.title)}${d.previous?' '+shift(days[i],-len).slice(5).replace('-','/'):''}</span><strong>${current&&d.launch&&d.launch>(d.previous?shift(days[i],-len):days[i])?'未发布':d.v==null?'无记录':shares?esc(formatShare(d.v)):(!current&&d.v>0?'+':'')+dec(d.v)}</strong></div>`).join('');
+  label.innerHTML=`<b>${fmtDate(days[i])}${detail.average?' · 7 日平均':''}</b>`+values.map(d=>`<div><i style="--c:${d.color}"></i><span>${esc(d.title)}${d.previous?' '+shift(days[i],-len).slice(5).replace('-','/'):''}</span><strong>${current&&d.launch&&d.launch>(d.previous?shift(days[i],-len):days[i])?'未发布':d.v==null?(detail.average?'无完整记录':'无记录'):shares?esc(formatShare(d.v)):(!current&&d.v>0?'+':'')+dec(d.v,detail.average?1:0)}</strong></div>`).join('');
   label.hidden=false;
   label.style.left=Math.max(0,Math.min(W-label.offsetWidth,spot+16+label.offsetWidth<W?spot+16:spot-16-label.offsetWidth))+'px';
  },hide(){
@@ -353,7 +373,8 @@ function drawTimeline(){
 function drawScrubber(){
  const area=$('#scrubber'),len=timeline.days.length;
  const measures=visibleStats().filter(r=>!r.item.untracked).map(r=>r.item.values);
- const totals=detail.metric==='share'?detail.base.values:timeline.days.map((_,i)=>completeSum(measures.map(v=>v[i])));
+ const raw=detail.metric==='share'?detail.base.values:timeline.days.map((_,i)=>completeSum(measures.map(v=>v[i])));
+ const totals=detail.average?raw.map((_,i)=>weekMean(raw,i)):raw;
  const hi=Math.max(...totals.filter(v=>v!=null),1);
  const shape=tracePath(totals,i=>1000*i/(len-1),v=>40-v/hi*36);
  area.innerHTML=`<div class="miniRail"><svg width="100%" height="100%" viewBox="0 0 1000 43" preserveAspectRatio="none" aria-hidden="true"><path d="${shape}" fill="none" stroke="#9aafd6" stroke-width="1.15" vector-effect="non-scaling-stroke"/></svg><div class="selection" data-edge="move"><button type="button" class="handle start" role="slider" aria-label="调整开始日期" data-edge="first"></button><button type="button" class="handle end" role="slider" aria-label="调整结束日期" data-edge="last"></button></div></div>
@@ -516,17 +537,20 @@ function togglePeer(name,trigger){
 }
 function exportDetail(){
  const lines=[[companyView()?'母公司':'项目','起始日期','截至日期','本期次数','前期次数','净增次数','环比（%）','日期','当天下载','对应前期日期','前期当日下载','当日净增','累计净增','npm 包','npm 当日下载','PyPI 包','PyPI 当日下载','下载口径','本期占全量（%）','占比变化（百分点）','当日占全量（%）','跟踪状态','全量对比范围','纳入数量','本期全量（次）','前期全量（次）','当日全量（次）']];
+ if(detail.average)lines[0].push('7 日平均下载','前期 7 日平均下载','7 日平均净增','按 7 日平均净增累加','近 7 日占全量（%）');
  for(const r of visibleStats()){
   const p=r.item;
+  const week=detail.average?weeklyTrend(r,detail.base,detail.first):null;
   selectedDates().forEach((date,i)=>{
    const j=detail.first+i;
    lines.push([r.name,timeline.days[detail.first],timeline.days[detail.last],r.total,r.before,r.net,r.growth?.toFixed(5),date,r.current[i],shift(date,-lengthOf()),r.previous[i],r.diff[i],r.cumulative[i],registry==='pypi'?'':p.js,registry==='pypi'?'':p.n?.[j],registry==='npm'?'':p.py,registry==='npm'?'':p.p?.[j],registryName(),r.periodShare?.toFixed(5),r.shareChange?.toFixed(5),r.share?.[i]?.toFixed(5),p.untracked?'未跟踪':r.inScope?'已跟踪':'范围外',comparisonName(),detail.base.names.size,detail.base.total,detail.base.before,detail.base.current[i]]);
+   if(week)lines.at(-1).push(...[week.current,week.previous,week.diff,week.cumulative,week.share].map(arr=>arr[i]?.toFixed(5)));
   });
  }
  const csv=lines.map(row=>row.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\r\n');
  const a=document.createElement('a');
  a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));
- a.download='InfraIndex-'+registryName()+'-'+(peerView()?'同行对比':detail.key.replaceAll('/','-'))+'-'+timeline.days[detail.first]+'-'+timeline.days[detail.last]+'.csv';
+ a.download='InfraIndex-'+registryName()+'-'+(detail.average?'7日平均-':'')+(peerView()?'同行对比':detail.key.replaceAll('/','-'))+'-'+timeline.days[detail.first]+'-'+timeline.days[detail.last]+'.csv';
  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500);
 }
 document.addEventListener('click',e=>{
@@ -555,6 +579,11 @@ document.addEventListener('click',e=>{
  }
 });
 document.addEventListener('change',e=>{
+ if(e.target.id==='weekAverage'){
+  detail.average=e.target.checked;
+  changeDetail();
+  $('#weekAverage').focus({preventScroll:true});
+ }
  if(e.target.id==='peerSector')goDetail('compare',+e.target.value,{metric:detail.metric});
  if(e.target.matches('[data-peer]'))togglePeer(e.target.dataset.peer,e.target);
 });
