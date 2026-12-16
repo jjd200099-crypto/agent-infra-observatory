@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#ffffff"><title>Agent Infra 使用量追踪 · InfraIndex</title>
+<meta name="description" content="按 28 天统计 npm 和 PyPI 主 SDK 下载量，比较 Agent Infra 各赛道与项目的变化。">
+<link rel="icon" href="icon.svg"><link rel="stylesheet" href="style.css">
+<link rel="preload" href="inter.woff2" as="font" type="font/woff2" crossorigin>
+</head><body>
+<header><div class="wrap mast">
+<a href="#" class="brand" aria-label="InfraIndex 首页"><img src="icon.svg" alt="" width="35" height="35">InfraIndex</a>
+<nav id="modes" aria-label="数据范围"><button data-mode="issue">原文榜单</button><button data-mode="live">滚动追踪</button><button id="compareNav">同行对比</button></nav>
+<div class="tools"><button class="searchOpen" data-action="search"><i data-icon="search"></i><span>搜索项目或赛道</span><kbd>⌘ K</kbd></button>
+<button class="quiet" data-action="method" title="统计口径"><i data-icon="book"></i><span>统计口径</span></button></div>
+</div></header>
+<main class="wrap" id="board">
+<div class="headline"><h1>Agent Infra 使用量追踪</h1><div id="period"></div></div>
+<section id="summary" aria-label="下载量与赛道分布"></section>
+<div id="status" role="status"></div>
+<section id="ranks"><div id="bar"></div><div id="filters"></div><div id="table"></div></section>
+<footer></footer>
+</main>
+<main class="wrap" id="detail" hidden></main>
+<div class="tooltip" id="tip" role="tooltip" hidden></div>
+<dialog id="overlay" aria-labelledby="modalTitle"></dialog>
+<div id="toast" role="status" hidden></div>
+<script src="issue.js"></script><script src="sample.js"></script><script src="marks.js"></script><script src="data.js"></script><script src="app.js"></script><script src="past.js"></script><script src="timeline.js"></script><script src="details.js"></script>
+</body></html>

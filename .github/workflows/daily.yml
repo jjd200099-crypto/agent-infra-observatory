@@ -1,0 +1,70 @@
+name: Daily data and Pages
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'dist/status.json'
+      - 'dist/sample.js'
+  schedule:
+    - cron: '23 9 * * *' # 17:23 in Asia/Shanghai
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: infraindex-production
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    name: Refresh and validate daily counts
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Test collector and verify baseline
+        run: |
+          node --test scripts/*.test.mjs
+          node check.mjs
+      - name: Check both sources and append complete dates
+        run: node scripts/update.mjs
+      - name: Validate updated series and JavaScript
+        run: |
+          node check.mjs
+          for script in dist/*.js; do node --check "$script"; done
+      - name: Save daily snapshot
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- dist/sample.js dist/status.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Update InfraIndex through $(node -p "require('./dist/status.json').through")"
+            git push origin HEAD:main
+          fi
+      - name: Package only the static website
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: dist
+
+  publish:
+    name: Publish GitHub Pages
+    needs: refresh
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.release.outputs.page_url }}
+    steps:
+      - name: Deploy validated site
+        id: release
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
