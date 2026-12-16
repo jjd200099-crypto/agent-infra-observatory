@@ -10,12 +10,16 @@ const percentage=(now,old)=>old>0?(now/old-1)*100:null;
 const mix=(a,b)=>a==null||b==null?null:a+b;
 const historyRows=historyData;
 function validNumber(v){return Number.isSafeInteger(v)&&v>=0}
-function series(proj){
+function series(proj,registry='total'){
+ if(registry==='npm')return proj.n||null;
+ if(registry==='pypi')return proj.p||null;
  return (proj.n||proj.p).map((d,i)=>mix(proj.js?proj.n[i]:0,proj.py?proj.p[i]:0));
 }
 function findProject(name){return (live()?historyRows:historyData).projects.find(r=>r.name===name)}
-function calc(p,end){
- const seq=series(p).slice(end-55,end+1);
+function calc(p,end,registry){
+ const values=series(p,registry);
+ if(!values)return null;
+ const seq=values.slice(end-55,end+1);
  if(seq.length!==56||seq.includes(null))return null;
  const total=add(seq.slice(-28)),prev=add(seq.slice(0,28));
  return {name:p.name,id:p.id,v:total/1e4,g:percentage(total,prev),d:(total-prev)/1e4,prev:prev/1e4,
@@ -36,9 +40,9 @@ const original=(()=>{
  table.orgs=rank(issue.orgs.map(([name,v,g,parts])=>({name,v,g,parts})));
  return {...table,all:[...projects.values()],v:add(table.cats.map(c=>c.v)),g:11,count:707,end:baseEnd};
 })();
-function rolling(date){
+function rolling(date,registry='total'){
  const end=historyRows.days.indexOf(date);
- const combined=historyRows.projects.map(p=>calc(p,end)).filter(Boolean);
+ const combined=historyRows.projects.map(p=>calc(p,end,registry)).filter(Boolean);
  const all=combined.filter(p=>p.id).sort(byV);
  function aggregate(rows){
   const v=add(rows.map(r=>r.v)),prev=add(rows.map(r=>r.prev));

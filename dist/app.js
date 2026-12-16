@@ -1,5 +1,19 @@
 "use strict";
-const timeline=joinArchive();
+const registryNames={total:'总量',npm:'npm',pypi:'PyPI'};
+const normalizeRegistry=value=>Object.hasOwn(registryNames,value)?value:'total';
+const boardRegistry=()=>normalizeRegistry(new URLSearchParams(location.search).get('source'));
+let registry=boardRegistry(),timeline=joinArchive(registry);
+const registryName=()=>registryNames[registry];
+function registryTabs(){
+ return '<div class="registryTabs" role="group" aria-label="下载来源">'+Object.entries(registryNames).map(([key,name])=>
+  `<button type="button" data-registry="${key}" aria-pressed="${registry===key}">${name}</button>`).join('')+'</div>';
+}
+function boardAddress(hash=''){
+ const url=new URL(location.href);
+ url.hash=hash;
+ if(registry==='total')url.searchParams.delete('source');else url.searchParams.set('source',registry);
+ return url.pathname+url.search+url.hash;
+}
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icons={
@@ -34,23 +48,50 @@ function logo(name){
  return src?'<img class="logo" src="'+esc(src)+'" alt="" loading="lazy">':'<span class="monoLogo" style="--h:'+((name.charCodeAt(0)*31+name.length*69)%360)+'">'+esc(name.charAt(0).toUpperCase())+'</span>';
 }
 const nav=[['cats','全赛道排行'],['top','总榜 Top 50'],['orgs','母公司'],['fast','增速榜'],['adds','增量榜'],['down','下滑榜'],['sector','各赛道榜单']];
-let mode='live',tab='cats',sector=1,period=latest(),report=rolling(latest()),sortBy='',direction=-1,refreshing=false;
+let mode='live',tab='cats',sector=1,period=latest(),report=rolling(latest(),registry),sortBy='',direction=-1,refreshing=false;
 let live=()=>mode==='live';
 const cat=id=>issue.cats[id-1].name;
 const category=id=>report.cats.find(c=>c.id===id);
+function sectorOptions(){
+ const missing=issue.cats.filter(c=>!category(c.id)).map(c=>({id:c.id,name:c.name,count:0,rows:[]}));
+ return [...report.cats,...missing];
+}
+const sampled=()=>live()||registry!=='total';
+function updateReport(){
+ report=sampled()?rolling(live()?period:baseEnd,registry):original;
+}
 function setMode(value){
  mode=value;
- report=live()?rolling(period):original;
- if(!category(sector))sector=report.cats[0].id;
- sortBy='';render();
+ updateReport();sortBy='';render();
+}
+function setRegistry(value){
+ const next=normalizeRegistry(value);
+ if(next===registry)return;
+ registry=next;
+ timeline=joinArchive(registry);
+ updateReport();
+}
+function switchRegistry(value){
+ if(value===registry)return;
+ hideTip();
+ setRegistry(value);
+ if(detail){
+  changeDetail();
+ }else{
+  history.replaceState(history.state,'',boardAddress(location.hash));
+  render();
+ }
+ $('main:not([hidden]) [data-registry="'+registry+'"]')?.focus({preventScroll:true});
 }
 function render(){
  $$('#modes button').forEach(b=>b.setAttribute('aria-current',String(b.dataset.mode===mode)));
- $('#period').innerHTML=live()?'<button data-action="calendar" class="btn">'+icon('date',17)+range(period)+icon('down',15)+'</button><button data-action="refresh" class="btn" title="检查数据更新" aria-label="检查数据更新" '+(refreshing?'disabled':'')+'>'+icon('refresh',17)+'</button>':'<div class="stamp">'+icon('date',18)+range(report.end)+'</div><div class="comparison">对比 '+range(shift(report.end,-28))+'</div>';
- $('#summary').innerHTML='<div class="stats"><div class="statlabel">28 天 SDK 下载量 <button class="help" data-action="method" aria-label="下载量定义">'+icon('info',16)+'</button></div><div class="primary"><b>'+dec(report.v/1e4,2)+'</b><strong>亿次</strong>'+delta(report.g,live()?1:0,true)+'</div><div class="substats"><div><div class="statlabel">覆盖赛道</div><b>'+report.cats.length+'</b><span>个</span></div><div><div class="statlabel">'+(live()?'可复算项目':'跟踪项目')+'</div><b>'+report.count+'</b><span>个</span></div></div></div><div class="chartBody"><div class="chartTitle"><b>赛道下载量占比</b><span>面积代表下载量</span></div><div id="map"></div></div>';
+ $('#period').innerHTML=registryTabs()+(live()?'<button data-action="calendar" class="btn">'+icon('date',17)+range(period)+icon('down',15)+'</button><button data-action="refresh" class="btn" title="检查数据更新" aria-label="检查数据更新" '+(refreshing?'disabled':'')+'>'+icon('refresh',17)+'</button>':'<div class="stamp">'+icon('date',18)+range(report.end)+'</div><div class="comparison">对比 '+range(shift(report.end,-28))+'</div>');
+ $('#summary').innerHTML='<div class="stats"><div class="statlabel">28 天 '+(registry==='total'?'SDK':registryName())+' 下载量 <button class="help" data-action="method" aria-label="下载量定义">'+icon('info',16)+'</button></div><div class="primary"><b>'+dec(report.v/1e4,2)+'</b><strong>亿次</strong>'+delta(report.g,sampled()?1:0,true)+'</div><div class="substats"><div><div class="statlabel">覆盖赛道</div><b>'+report.cats.length+'</b><span>个</span></div><div><div class="statlabel">'+(sampled()?'可复算项目':'跟踪项目')+'</div><b>'+report.count+'</b><span>个</span></div></div></div><div class="chartBody"><div class="chartTitle"><b>赛道下载量占比</b><span>面积代表下载量</span></div><div id="map"></div></div>';
  drawMap();
- $('#status').innerHTML=live()?'<div class="updateLine">'+icon('info',16)+'<span>样本含 '+report.count+' 个项目，覆盖原期下载量的 96.2%。本期与 '+range(shift(period,-28))+' 比较。</span><span id="progress" aria-live="polite"></span></div>':'';
- $('footer').innerHTML='<span>'+(live()?'来源为 <a target="_blank" rel="noopener" href="https://github.com/npm/registry/blob/main/docs/download-counts.md">npm</a> 和 <a target="_blank" rel="noopener" href="https://clickpy.clickhouse.com/">ClickPy（PyPI）</a>，按 UTC 日汇总。':'数据与分类来自 <a href="'+reportURL+'" target="_blank" rel="noopener">郎瀚威 Will《Will’s Agent Infra 数据 2026 年 11 月》</a>。')+'下载次数不等于活跃用户数或 API 调用量。</span><button class="quiet" data-action="method">统计口径</button>';
+ const coverage=registry==='total'?'样本含 '+report.count+' 个项目，覆盖原期下载量的 96.2%。':
+  (live()?'':'按原文同期复算，原文未提供分来源榜单。')+'仅统计有 '+registryName()+' 主包记录的 '+report.count+' 个项目。';
+ $('#status').innerHTML=sampled()?'<div class="updateLine">'+icon('info',16)+'<span>'+coverage+'本期与 '+range(shift(report.end,-28))+' 比较。</span>'+(live()?'<span id="progress" aria-live="polite"></span>':'')+'</div>':'';
+ $('footer').innerHTML='<span>'+(sampled()?'来源为 <a target="_blank" rel="noopener" href="https://github.com/npm/registry/blob/main/docs/download-counts.md">npm</a> 和 <a target="_blank" rel="noopener" href="https://clickpy.clickhouse.com/">ClickPy（PyPI）</a>，按 UTC 日汇总。':'数据与分类来自 <a href="'+reportURL+'" target="_blank" rel="noopener">郎瀚威 Will《Will’s Agent Infra 数据 2026 年 11 月》</a>。')+'下载次数不等于活跃用户数或 API 调用量。</span><button class="quiet" data-action="method">统计口径</button>';
  showCheck();drawTable();
 }
 function motif(type){
@@ -131,7 +172,7 @@ function showTip(el,px,py){
   tip.innerHTML=`<b>${esc(name)}</b><div>${fmtDate(timeline.days[day])} · 7 日均下载</div><div>${value==null?'无完整记录':dec(value)+' 次'}</div>`;
  }else if(el.dataset.tip){
   const c=category(+el.dataset.tip);
-  tip.innerHTML='<b>'+esc(c.name)+'</b><div>'+compact(c.v)+'次 · 占 '+pct(c.v/report.v*100)+'</div><div>环比 '+change(c.g,live()?1:0)+'　第一名 '+esc(c.lead)+'</div>';
+  tip.innerHTML='<b>'+esc(c.name)+'</b><div>'+compact(c.v)+'次 · 占 '+pct(c.v/report.v*100)+'</div><div>环比 '+change(c.g,sampled()?1:0)+'　第一名 '+esc(c.lead)+'</div>';
  }else{
   const [d,v,prev]=el.dataset.day.split(',');
   tip.innerHTML='<b>'+fmtDate(d)+'</b><div>当日下载　'+dec(v)+' 次</div><div>四周前　　'+dec(prev)+' 次</div>';
@@ -143,7 +184,7 @@ function showTip(el,px,py){
 }
 function hideTip(){$('#tip').hidden=true}
 
-function currentRows(){return tab==='sector'?category(sector).rows:report[tab]}
+function currentRows(){return tab==='sector'?(category(sector)?.rows||[]):report[tab]}
 function viewRows(){
  const items=currentRows().slice();
  if(sortBy)items.sort((a,b)=>a[sortBy]==null?1:b[sortBy]==null?-1:(a[sortBy]-b[sortBy])*direction);
@@ -155,7 +196,7 @@ function selectBoard(key,id,scroll=true){
   $('#ranks').scrollIntoView({block:'start',behavior:'instant'});
 }
 function drawTable(){
- const isCat=tab==='cats',org=tab==='orgs',sub=tab==='sector',diff=['fast','adds','down'].includes(tab),focus=category(sector);
+ const isCat=tab==='cats',org=tab==='orgs',sub=tab==='sector',diff=['fast','adds','down'].includes(tab),focus=sectorOptions().find(c=>c.id===sector);
  const list=viewRows(),max=Math.max(...list.map(r=>r.v));
  const current=$('#navStrip')?.scrollLeft||0;
  $('#bar').innerHTML='<div id="navStrip" role="navigation" aria-label="切换榜单">'+nav.map(([k,t])=>'<button aria-current="'+(k===tab)+'" data-tab="'+k+'">'+t+'</button>').join('')+'</div><button class="btn export" data-action="export" aria-label="导出 CSV">'+icon('download',16)+'<span>导出 CSV</span></button>';
@@ -163,10 +204,10 @@ function drawTable(){
  const active=$('#navStrip [aria-current=true]');
  if(active.offsetLeft+active.offsetWidth>$('#navStrip').clientWidth+current||active.offsetLeft<current)$('#navStrip').scrollLeft=active.offsetLeft-10;
  const notes={
-  orgs:live()?'按原榜 10 家母公司及其产品线汇总，另含 10 条只在母公司榜列名的产品线。':'原文将同一公司的多条产品线合并，列出下载量最高的 10 家。',fast:live()?'本期至少下载 28 万次，剔除单日占比超过 35% 的项目。':'本期至少下载 28 万次。作者剔除了单日暴涨的项目，未披露具体阈值。',
+  orgs:registry!=='total'?'仅汇总各家有 '+registryName()+' 主包记录的产品线。':live()?'按原榜 10 家母公司及其产品线汇总，另含 10 条只在母公司榜列名的产品线。':'原文将同一公司的多条产品线合并，列出下载量最高的 10 家。',fast:sampled()?'本期至少下载 28 万次，剔除单日占比超过 35% 的项目。':'本期至少下载 28 万次。作者剔除了单日暴涨的项目，未披露具体阈值。',
   adds:'按本期比前 28 天增加的下载次数排序。',down:'前 28 天至少下载 28 万次，按环比降幅排序。'
  };
- $('#filters').innerHTML=sub?'<div class="subhead"><div class="sectorControl"><button class="smallbtn" data-step="-1" aria-label="上一赛道">'+icon('left')+'</button><label class="selectBox"><select id="sectorSelect" aria-label="切换赛道">'+report.cats.map(c=>'<option '+(c.id===sector?'selected ':'')+'value="'+c.id+'">'+esc(c.name)+'</option>').join('')+'</select>'+icon('down',16)+'</label><button class="smallbtn" data-step="1" aria-label="下一赛道">'+icon('right')+'</button></div><span>'+(live()?'可复算 '+focus.count+' 个项目':'共 '+focus.count+' 个项目，原榜列出下载量达 100 万次的前 '+focus.rows.length+' 个')+'</span><button class="btn primarybtn peerLink" data-sector="'+sector+'">'+icon('trend',16)+'对比净增</button></div>':notes[tab]?'<p class="note">'+notes[tab]+'</p>':'';
+ $('#filters').innerHTML=sub?'<div class="subhead"><div class="sectorControl"><button class="smallbtn" data-step="-1" aria-label="上一赛道">'+icon('left')+'</button><label class="selectBox"><select id="sectorSelect" aria-label="切换赛道">'+sectorOptions().map(c=>'<option '+(c.id===sector?'selected ':'')+'value="'+c.id+'">'+esc(c.name)+(c.count?'':'（未跟踪）')+'</option>').join('')+'</select>'+icon('down',16)+'</label><button class="smallbtn" data-step="1" aria-label="下一赛道">'+icon('right')+'</button></div><span>'+(sampled()?'可复算 '+focus.count+' 个项目':'共 '+focus.count+' 个项目，原榜列出下载量达 100 万次的前 '+focus.rows.length+' 个')+'</span><button class="btn primarybtn peerLink" data-sector="'+sector+'">'+icon('trend',16)+'对比净增</button></div>':notes[tab]?'<p class="note">'+notes[tab]+'</p>':'';
  const label=(key,name)=>'<button data-sort="'+key+'"><span class="fullHead">'+name+'</span><span class="tinyHead">'+({v:'下载（万）',d:'增量（万）',g:'环比',count:'项目数'}[key])+'</span>'+icon(sortBy===key?'down':'sort',14)+'</button>';
  const col=(key,name,cls='')=>'<th class="'+cls+(sortBy===key?' sorted':'')+'" aria-sort="'+(sortBy===key?(direction===1?'ascending':'descending'):'none')+'">'+label(key,name)+'</th>';
  const head='<tr><th class="rankcol">排名</th><th class="maincol">'+(isCat?'赛道<span class="mobileTrendHead"> · 第一名近 180 天</span>':org?'母公司':'项目')+'</th>'+
@@ -178,20 +219,20 @@ function drawTable(){
   const secondary=isCat?'':'<span class="minor">'+esc(org?r.parts.length+' 条产品线':cat(r.id))+'</span>';
   return '<tr '+action+'><td class="rankcol"><span class="number r'+r.rank+'">'+r.rank+'</span></td><td class="maincol"><button class="rowTitle">'+label+'</button>'+secondary+'</td>'+
   (isCat?'<td class="countcol">'+r.count+'</td><td class="leadcol"><div class="leadLine"><button data-project="'+esc(r.lead)+'" class="leader">'+logo(r.lead)+esc(r.lead)+'</button>'+leaderLine(r.lead)+'</div></td>':sub?'':'<td class="leadcol">'+(org?'<div class="parts">'+r.parts.map(esc).join('、')+'</div>':'<button class="textlink" data-sector="'+r.id+'">'+esc(cat(r.id))+'</button>')+'</td>')+
-  '<td class="valcol"><div class="value"><div class="meter"><div style="width:'+r.v/max*100+'%"></div></div><b>'+dec(r.v,live()&&r.v<100?1:0)+'</b></div></td>'+
-  (diff?'<td class="diffcol">'+sign(r.d)+dec(Math.abs(r.d),live()&&Math.abs(r.d)<100?1:0)+'</td>':'')+
-  '<td class="growth">'+delta(r.g,live()?1:0)+'</td><td class="endcol">'+icon('right',15)+'</td></tr>';
+  '<td class="valcol"><div class="value"><div class="meter"><div style="width:'+r.v/max*100+'%"></div></div><b>'+dec(r.v,sampled()&&r.v<100?1:0)+'</b></div></td>'+
+  (diff?'<td class="diffcol">'+sign(r.d)+dec(Math.abs(r.d),sampled()&&Math.abs(r.d)<100?1:0)+'</td>':'')+
+  '<td class="growth">'+delta(r.g,sampled()?1:0)+'</td><td class="endcol">'+icon('right',15)+'</td></tr>';
  }).join('');
- $('#table').innerHTML='<table class="'+tab+' '+(diff?'changes':'')+'"><thead>'+head+'</thead><tbody>'+rows+'</tbody></table>'+(list.length?'':'<p class="empty">这个周期没有符合条件的项目。</p>');
+ $('#table').innerHTML='<table class="'+tab+' '+(diff?'changes':'')+'"><thead>'+head+'</thead><tbody>'+rows+'</tbody></table>'+(list.length?'':'<p class="empty">'+(sub&&!focus.count?'这个赛道暂无 '+registryName()+' 主包记录。可以切回总量查看。':'这个周期没有符合条件的项目。')+'</p>');
 }
 function exportCSV(){
- const header=['榜单','起始日','截至日','排名','赛道','项目或母公司','项目数','赛道第一','下载量（万次）','较前28天（%）','增量（万次）','产品线','npm 主包（推定）','PyPI 主包（推定）','来源'];
+ const header=['榜单','起始日','截至日','排名','赛道','项目或母公司','项目数','赛道第一','下载量（万次）','较前28天（%）','增量（万次）','产品线','npm 主包（推定）','PyPI 主包（推定）','来源','下载口径'];
  const data=viewRows().map(r=>{
   const isCat=tab==='cats',p=isCat||r.parts?null:findProject(r.name);
-  return [nav.find(n=>n[0]===tab)[1],shift(report.end,-27),report.end,r.rank,isCat?r.name:r.id?cat(r.id):'',isCat?'':r.name,r.count,r.lead,+r.v.toFixed(4),r.g==null?'':+r.g.toFixed(2),r.d==null?'':+r.d.toFixed(4),r.parts?.join('、'),p?.js,p?.py,live()?'npm + ClickPy 样本复算':reportURL];
+  return [nav.find(n=>n[0]===tab)[1],shift(report.end,-27),report.end,r.rank,isCat?r.name:r.id?cat(r.id):'',isCat?'':r.name,r.count,r.lead,+r.v.toFixed(4),r.g==null?'':+r.g.toFixed(2),r.d==null?'':+r.d.toFixed(4),r.parts?.join('、'),registry==='pypi'?'':p?.js,registry==='npm'?'':p?.py,registry==='total'?(live()?'npm + ClickPy 样本复算':reportURL):(registry==='npm'?'npm':'ClickPy'),registryName()];
  });
  const content=[header,...data].map(row=>row.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\r\n');
- const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+content],{type:'text/csv;charset=utf-8'}));a.download='InfraIndex-'+mode+'-'+(tab==='sector'?cat(sector):tab)+'-'+report.end+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+content],{type:'text/csv;charset=utf-8'}));a.download='InfraIndex-'+mode+'-'+registryName()+'-'+(tab==='sector'?cat(sector):tab)+'-'+report.end+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
 }
 const overlay=$('#overlay');
 function modal(title,content,kind=''){
@@ -202,6 +243,7 @@ function modal(title,content,kind=''){
 }
 function methodology(){
  modal('统计口径','<div class="copy"><h3>怎样衡量使用量</h3><p>每个项目在 npm 和 PyPI 各选至多一个主 SDK，合计连续 28 天的下载量，与此前 28 天比较。持续集成（CI）和间接依赖也会产生下载，因此不能据此推算用户数、API 调用次数或收入。</p>'+
+ '<h3>下载来源与组内占比</h3><p>总量合并两个来源的主包下载次数。切换到 npm 或 PyPI 后，榜单只统计该来源已跟踪的项目，原文同期的分榜也由本站复算。未跟踪的包不按零次处理。</p><p>同行对比中的组内占比等于单个项目下载量除以勾选项目的下载总量。折线按日计算，图例按整个区间计算，并显示较前期变化的百分点。它只反映所选项目的 SDK 下载构成，无法衡量 Agent 实际调用量。</p>'+
  '<h3>赛道第一的 180 天走势</h3><p>折线跟踪本期排名第一的项目，截止日与榜单一致。每个点是当天及此前 6 天的日均下载量。各行单独缩放，方便看走势。点击折线可查看这 180 天的每日下载量。</p>'+
  '<h3>原文榜单</h3><p>沿用郎瀚威 Will 的 <a href="'+reportURL+'" target="_blank" rel="noopener">2026 年 11 月榜单</a>。本期为 11 月 7 日至 12 月 4 日，对比 10 月 10 日至 11 月 6 日。文章标注的“近 30 天”实际为 28 天。数字按原图取整，增量与增速也取自原图。</p>'+
  '<p>原文统计 707 个项目。27 个分榜各列至多 10 个下载量达 100 万次的项目，共列出 184 个。计入变动榜后可识别 '+original.all.length+' 个项目。赛道合计包含未列名项目。</p>'+
@@ -274,6 +316,8 @@ async function refresh(manual=false){
 }
 document.addEventListener('click',e=>{
  if(e.target===overlay){overlay.close();return}
+ const selector=e.target.closest('[data-registry]');
+ if(selector){switchRegistry(selector.dataset.registry);return}
  const el=e.target.closest('[data-action],[data-tab],[data-mode],[data-sector],[data-project],[data-org],[data-step],[data-date],[data-sort]');
  if(!el)return;
  const d=el.dataset;
@@ -286,7 +330,7 @@ document.addEventListener('click',e=>{
   goDetail('project',d.project,{first:Math.max(0,last-trendDays+1),last,metric:'current'});
  }
  else if(d.project)openProject(d.project);
- else if(d.step){const arr=report.cats;selectBoard('sector',arr[(arr.indexOf(category(sector))+arr.length+Number(d.step))%arr.length].id,false)}
+ else if(d.step){const arr=sectorOptions();selectBoard('sector',arr[(arr.findIndex(c=>c.id===sector)+arr.length+Number(d.step))%arr.length].id,false)}
  else if(d.date)chooseDate(d.date);
  else if(d.sort){direction=sortBy===d.sort?-direction:-1;sortBy=d.sort;drawTable();if(direction===1)$('[data-sort="'+sortBy+'"] svg').style.transform='rotate(180deg)'}
  else switch(d.action){

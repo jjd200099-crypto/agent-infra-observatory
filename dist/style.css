@@ -182,3 +182,40 @@ tr[data-peek]{cursor:pointer}.seriesLegend .lineKey.peerKey:focus-visible{outlin
  .trendPeers strong{margin:0}.resetPeers{padding-inline:2px}
  #readout div{gap:4px}#readout strong{padding-left:4px}
 }
+
+/* Download source controls and shares of the selected group */
+.registryTabs{display:inline-flex;align-items:center;flex-shrink:0;gap:2px;padding:3px;border-radius:9px;background:#eef2f9}
+.registryTabs button{padding:0 15px;height:32px;white-space:nowrap;font-size:.88rem;font-weight:560;border-radius:6px;color:#50617a}
+.registryTabs button[aria-pressed=false]:hover{color:var(--blue)}
+.registryTabs button[aria-pressed=true]{background:var(--blue);color:white;box-shadow:0 1px 3px #21396921}
+#period{justify-content:flex-end}
+.timeTools .registryTabs{margin-left:4px}
+.seriesBox:has([data-kind=share][aria-pressed=true]) .seriesLegend:has(.peerKey)::before{content:"本期占比"}
+.lineKey b small{font-size:.8rem;margin-left:8px;font-weight:530;white-space:nowrap}
+.missingSeries{display:flex;height:100%;padding:16px;flex-direction:column;justify-content:center;align-items:center;text-align:center;line-height:1.55;gap:5px;color:#6a7892;font-size:.88rem;background:#f8faff;border-radius:8px;cursor:default}
+.missingSeries b{font-size:1rem;font-weight:550;color:#364762}
+#timelinePlot:has(.missingSeries){height:145px}
+@media(max-width:1030px){
+ .headline{flex-wrap:wrap;row-gap:14px}
+ #period{flex-direction:row;align-items:center;gap:8px}
+ .timeTools .registryTabs{margin-left:0}
+ .registryTabs button{padding-inline:12px}
+}
+@media(max-width:800px){
+ .seriesTop{flex-wrap:wrap}
+ .timeTools .previous{margin-left:0}
+}
+@media(max-width:720px){
+ #period{justify-content:flex-start;width:100%}
+ .registryTabs button{height:28px;font-size:.83rem;padding-inline:13px}
+ .timeTools .registryTabs{grid-column:1/-1;display:flex}
+ .timeTools .registryTabs button{flex:1}
+ .seriesTop:has([data-kind=share]){row-gap:8px}
+ .metricTabs:has([data-kind=share]){flex:1;min-width:min(266px,100%)}
+ .metricTabs:has([data-kind=share]) button{flex:1}
+ .lineKey b small{font-size:.74rem;margin-left:5px}
+}
+@media(max-width:560px){
+ #period .registryTabs{order:1;width:100%}
+ #period .registryTabs button{flex:1}
+}

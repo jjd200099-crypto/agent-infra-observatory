@@ -1,6 +1,6 @@
 "use strict";
 // The published issue stays fixed. The scheduled job appends complete UTC dates to the sample.
-function joinArchive(){
+function joinArchive(registry='total'){
  const start=past.days[0]||historyData.days[0];
  const length=Math.round((Date.parse(historyRows.days.at(-1))-Date.parse(start))/dayMS)+1;
  const days=Array.from({length},(_,i)=>shift(start,i));
@@ -15,17 +15,32 @@ function joinArchive(){
  }
  historyRows.projects.forEach((p,i)=>{
   const item={...p,n:merge(p,'n',i),p:merge(p,'p',i)};
-  item.values=series(item);
+  const values=series(item,registry);
+  item.untracked=!values;
+  item.values=values||Array(length).fill(null);
   projects.set(item.name,item);
  });
  for(const org of original.orgs){
-  const rows=org.parts.map(name=>projects.get(name));
-  orgs.set(org.name,{name:org.name,parts:org.parts,values:days.map((_,i)=>completeSum(rows.map(p=>p.values[i])))});
+  const rows=org.parts.map(name=>projects.get(name)).filter(p=>!p.untracked);
+  orgs.set(org.name,{name:org.name,parts:org.parts,untracked:!rows.length,
+   values:days.map((_,i)=>completeSum(rows.map(p=>p.values[i])))});
  }
  return {days,projects,orgs};
 }
 function completeSum(vals){
  return vals.length&&vals.every(validNumber)?add(vals):null;
+}
+// Compare a fixed selection. Missing observations never shrink the denominator.
+function groupShares(rows){
+ if(rows.length<2||rows.some(r=>r.item.untracked))return false;
+ const total=completeSum(rows.map(r=>r.total)),before=completeSum(rows.map(r=>r.before));
+ const daily=rows[0].current.map((_,i)=>completeSum(rows.map(r=>r.current[i])));
+ for(const r of rows){
+  r.share=daily.map((sum,i)=>sum>0?r.current[i]/sum*100:null);
+  r.periodShare=total>0?r.total/total*100:null;
+  r.shareChange=before>0&&total>0?r.periodShare-r.before/before*100:null;
+ }
+ return daily.some(sum=>sum>0);
 }
 function compareValues(item,first,last){
  const length=last-first+1;
