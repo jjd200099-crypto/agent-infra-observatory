@@ -4,6 +4,8 @@
 
 InfraIndex 按连续 28 天统计 Agent 基础设施项目的主 SDK 下载量。项目详情支持自选日期和同业对比。净增是本期下载量减去此前等长时段的下载量。CI 构建和间接依赖也会计入下载次数，不能据此推算用户数或 API 调用次数。
 
+在“下载趋势”里勾选同行，可以同时查看[各项目的主 SDK 下载量](https://jjd200099-crypto.github.io/agent-infra-observatory/#project/LangChain?p=Vercel+AI+SDK&p=Claude+Agent+SDK)或[各母公司的产品合计](https://jjd200099-crypto.github.io/agent-infra-observatory/#company/LangChain?p=Anthropic&p=OpenAI)。切换时间和指标时，所有曲线一起更新。复制网址可以分享当前选择。
+
 ## 数据范围
 
 分类和历史榜单来自郎瀚威 Will 的[《Will’s Agent Infra 数据 2026 年 11 月》](https://mp.weixin.qq.com/s/6x7I2l8TNi99w0YVkmZ0SA)。原文统计 27 个赛道、707 个项目，公开了其中 198 个项目的独立数据。本站按原榜精度核对下载量和环比后，选取对应的 SDK。样本覆盖原期下载量约 96.2%。另有 10 条产品线只按母公司合计推定，单独计入母公司榜。作者未公开完整包名表，本站的对应关系可能有误。

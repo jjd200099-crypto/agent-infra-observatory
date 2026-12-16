@@ -16,11 +16,15 @@ const plain=n=>n==null?'—':dec(n);
 const peerView=()=>detail.kind==='compare';
 const companyView=()=>detail.kind==='company';
 const projectStats=name=>compareValues(timeline.projects.get(name),detail.first,detail.last);
+const isPinned=name=>!peerView()&&name===detail.key;
+const canCompare=name=>companyView()?timeline.orgs.has(name):!!timeline.projects.get(name)?.id;
 function visibleStats(){
- return companyView()?[compareValues(timeline.orgs.get(detail.key),detail.first,detail.last)]:detail.selected.map(projectStats);
+ const source=companyView()?timeline.orgs:timeline.projects;
+ return detail.selected.map(name=>compareValues(source.get(name),detail.first,detail.last));
 }
 function groupMembers(){
- return companyView()?timeline.orgs.get(detail.key).parts.map(n=>timeline.projects.get(n)):namesOf(detail.id);
+ if(companyView())return timeline.orgs.get(detail.key).parts.map(n=>timeline.projects.get(n));
+ return detail.id?namesOf(detail.id):[];
 }
 function initialPeers(id,lead){
  const rows=sortKnown(namesOf(id).map(p=>projectStats(p.name)),'total');
@@ -29,7 +33,7 @@ function initialPeers(id,lead){
 function detailHash(){
  const query=new URLSearchParams();
  query.set('from',timeline.days[detail.first]);query.set('to',timeline.days[detail.last]);
- if(peerView())for(const n of detail.selected)query.append('p',n);
+ for(const n of detail.selected)if(!isPinned(n))query.append('p',n);
  query.set('metric',detail.metric);
  return '#'+detail.kind+'/'+encodeURIComponent(detail.key)+'?'+query.toString();
 }
@@ -53,7 +57,13 @@ function goDetail(kind,key,options={}){
  hideTip();
  const isCompare=kind==='compare';
  detail={kind,key,id,first,last:edge,metric:options.metric||(isCompare?'cumulative':'current'),sort:isCompare?'net':'total',dir:-1};
- detail.selected=isCompare?(options.names?.length?options.names:initialPeers(id,options.lead)):[key];
+ const names=[...new Set(options.names||[])].filter(n=>!isPinned(n)&&canCompare(n));
+ detail.selected=(isCompare?(names.length?names:initialPeers(id,options.lead)):[key,...names]).slice(0,linePalette.length);
+ if(!isCompare){
+  const candidates=companyView()?[...timeline.orgs.values()]:groupMembers();
+  const ranked=sortKnown(candidates.filter(p=>p.name!==key).map(p=>compareValues(p,first,edge)),'total');
+  detail.suggestions=ranked.slice(0,4).map(r=>r.name);
+ }
  if(!options.restore){
   history.replaceState({...history.state,scrollY:scrollY},'');
   history.pushState({infraDetail:true},'',detailHash());
@@ -90,7 +100,7 @@ function readRoute(){
   const a=timeline.days.indexOf(params.get('from')),b=timeline.days.indexOf(params.get('to'));
   if(a>=0&&b>=a){bounds.first=a;bounds.last=b}
   if(Object.hasOwn(chartTypes,params.get('metric')))bounds.metric=params.get('metric');
-  bounds.names=[...new Set(params.getAll('p'))].filter(n=>timeline.projects.get(n)?.id).slice(0,linePalette.length);
+  bounds.names=params.getAll('p');
   goDetail(kind,key,bounds);
  }catch(e){showBoard(mode,true)}
 }
@@ -134,6 +144,20 @@ function statCards(r){
  ${val('环比',change(r.growth,1),r.before===0?'前期下载量为零':'与前 '+lengthOf()+' 天比较',r.growth<0?'neg':r.growth>0?'pos':'')}
  </div>`;
 }
+function peerCheckbox(name){
+ const i=detail.selected.indexOf(name),on=i>=0;
+ const locked=isPinned(name)||(on?detail.selected.length===1:detail.selected.length===linePalette.length);
+ return `<input type="checkbox" data-peer="${esc(name)}" aria-label="对比 ${esc(name)}" style="accent-color:${linePalette[i]||'var(--blue)'}" ${on?'checked':''} ${locked?'disabled':''}>`;
+}
+function trendPeers(){
+ const org=companyView();
+ const options=[...new Set([...detail.suggestions,...detail.selected.slice(1)])];
+ const choices=options.map(name=>`<label>${peerCheckbox(name)}<span>${esc(name)}</span></label>`).join('');
+ const more=button('picker',icon('plus',15)+(org?'更多公司':detail.suggestions.length?'更多项目':'选择项目'),'morePeers');
+ const clear=detail.selected.length>1?button('resetPeers','清空对比','resetPeers'):'';
+ return `<div class="trendPeers" role="group" aria-label="同行对比">
+ <strong>同行对比</strong>${choices}${more}${clear}</div>`;
+}
 function drawDetail(){
  if(!detail)return;
  const panel=$('#detail'),rows=visibleStats(),peers=peerView(),org=companyView();
@@ -143,12 +167,12 @@ function drawDetail(){
  }else if(available&&detail.restoreMetric){
   detail.metric=detail.restoreMetric;detail.restoreMetric=null;
  }
- const actions=button('csv',icon('download',17)+'<span>导出 CSV</span>','btn dl','aria-label="导出 CSV"')+(peers?button('picker',icon('plus',16)+'添加项目','btn primarybtn'):detail.id?button('peers',icon('trend',17)+'同行对比','btn primarybtn'):'');
+ const actions=button('csv',icon('download',17)+'<span>导出 CSV</span>','btn dl','aria-label="导出 CSV"')+(peers?button('picker',icon('plus',16)+'添加项目','btn primarybtn'):detail.id?button('peers',icon('trend',17)+'对比明细','btn primarybtn'):'');
  const extra=peers?`<span class="sampleText">跟踪 ${namesOf(detail.id).length} 个项目</span>`:'';
  const comparison=rows.some(r=>r.before==null||r.total==null);
  const warnings=[];
  const from=shift(timeline.days[detail.first],-lengthOf());
- const launches=rows.filter(r=>past.records[r.name]?.npmLaunch>from);
+ const launches=org?[]:rows.filter(r=>past.records[r.name]?.npmLaunch>from);
  if(launches.length)warnings.push(launches.map(r=>esc(r.name)+' 的 npm 包于 '+fmtDate(past.records[r.name].npmLaunch)+' 发布。').join('')+'发布前 npm 记录为零，环比可能受低基数影响。');
  if(rows.some(r=>r.name==='Inngest'))warnings.push('Inngest 的 npm 记录中有长段零值，解读增幅时需留意。');
  if(comparison)warnings.push('没有完整记录的区间不计算净增和环比。');
@@ -162,10 +186,11 @@ function drawDetail(){
  ${peers?'':statCards(rows[0])}
  <section class="seriesBox">
  <div class="seriesTop"><h2>${peers?'项目趋势':'下载趋势'}</h2><div class="metricTabs">${metricTabs}</div></div>
- <div class="seriesLegend">${chartLegend(rows)}</div>
+ ${peers?'':trendPeers()}
+ <div class="seriesLegend" aria-live="polite">${chartLegend(rows)}</div>
  <div id="timelinePlot" tabindex="0" aria-label="趋势图。键盘左右键查看每日数据"></div>
  <div id="scrubber"></div>
- <div class="chartNote">${icon('info',15)}<div>${help} ${warnings.join(' ')}</div></div>
+ <div class="chartNote">${icon('info',15)}<div>${org?'每条曲线按母公司汇总旗下产品。':''}${help} ${warnings.join(' ')}</div></div>
  </section>
  <section id="peerRows"></section>
  ${!peers&&!org?sourceLines(rows[0]):''}
@@ -176,7 +201,13 @@ function drawDetail(){
  document.title=(peers?cat(detail.id)+' · 同行对比':detail.key)+' · InfraIndex';
 }
 function chartLegend(rows){
- if(peerView())return rows.map((r,i)=>`<button class="lineKey peerKey" style="--c:${linePalette[i]}" data-do="remove" data-name="${esc(r.name)}" title="从对比中移除 ${esc(r.name)}"><i></i>${esc(r.name)}<b>${detail.metric==='current'?noun(r.total):signed(r.net)}</b>${rows.length>1?icon('close',14):''}</button>`).join('');
+ if(peerView()||rows.length>1)return rows.map((r,i)=>{
+  const value=detail.metric==='current'?noun(r.total):signed(r.net);
+  const label=`<i></i>${esc(r.name)}<b>${value}</b>`;
+  const attrs=`class="lineKey peerKey" style="--c:${linePalette[i]}"`;
+  if(isPinned(r.name)||rows.length===1)return `<span ${attrs}>${label}</span>`;
+  return `<button ${attrs} data-do="remove" data-name="${esc(r.name)}" title="从对比中移除 ${esc(r.name)}">${label}${icon('close',14)}</button>`;
+ }).join('');
  if(detail.metric!=='current')return `<span class="lineKey" style="--c:${linePalette[0]}"><i></i>${esc(detail.key)}</span>`;
  return `<span class="lineKey" style="--c:${linePalette[0]}"><i></i>本期</span>${rows[0].before==null?'':'<span class="lineKey"><i class="dashed"></i>前期</span>'}`;
 }
@@ -212,8 +243,9 @@ function drawTimeline(){
  const box=$('#timelinePlot'),W=box.clientWidth,H=box.clientHeight;
  if(!W||!H)return;
  const current=detail.metric==='current',days=selectedDates(),len=days.length;
- const data=visibleStats().map((r,i)=>({launch:!r.item.py&&past.records[r.name]?.npmLaunch,title:peerView()?r.name:current?'本期':chartTypes[detail.metric],values:r[detail.metric],color:linePalette[i]}));
- if(!peerView()&&current&&completeSum(visibleStats()[0].previous)!=null)data.push({title:'前期',launch:data[0].launch,values:visibleStats()[0].previous,color:'#949fba',previous:true});
+ const rows=visibleStats(),single=!peerView()&&rows.length===1;
+ const data=rows.map((r,i)=>({launch:!companyView()&&!r.item.py&&past.records[r.name]?.npmLaunch,title:single?(current?'本期':chartTypes[detail.metric]):r.name,values:r[detail.metric],color:linePalette[i]}));
+ if(single&&current&&rows[0].before!=null)data.push({title:'前期',launch:data[0].launch,values:rows[0].previous,color:'#949fba',previous:true});
  const numbers=data.flatMap(d=>d.values).filter(n=>n!=null);
  const low=Math.min(0,...numbers),high=Math.max(0,...numbers);
  const step=plotStep(Math.max(high-low,4)),yMin=Math.floor(low/step)*step,yMax=Math.ceil(high/step)*step||(!yMin?step*4:0);
@@ -231,7 +263,7 @@ function drawTimeline(){
  }
  const strokes=data.map(({values,color,previous})=>{
   const path=tracePath(values,x,y);
-  const area=!peerView()&&!previous&&current&&values.every(validNumber)&&len>1?`<path d="${path}L${x(len-1)} ${bottom}H${x(0)}Z" fill="url(#plotFill)"/>`:'';
+  const area=single&&!previous&&current&&values.every(validNumber)&&len>1?`<path d="${path}L${x(len-1)} ${bottom}H${x(0)}Z" fill="url(#plotFill)"/>`:'';
   const dots=values.map((v,i)=>v!=null&&(len<=7||i===len-1||(values[i-1]==null&&values[i+1]==null))?`<circle cx="${x(i)}" cy="${y(v)}" r="3.5" fill="${color}" stroke="#fff" stroke-width="1.5"/>`:'').join('');
   return area+`<path d="${path}" stroke="${color}" fill="none" stroke-width="${previous?1.9:len>120?1.75:2.45}" stroke-linecap="round" stroke-linejoin="round" ${previous?'stroke-dasharray="5 5"':''}/>${dots}`;
  }).reverse().join('');
@@ -324,28 +356,25 @@ function drawPeerRows(){
  const group=groupMembers();
  if(!group.length){region.replaceChildren();return}
  const groupNames=group.map(g=>g.name);
- const names=peers?[...new Set([...groupNames,...detail.selected])]:groupNames;
+ const names=org?groupNames:[...new Set([...groupNames,...detail.selected])];
  const rows=sortKnown(names.map(projectStats),detail.sort,detail.dir);
  const max=Math.max(1,...rows.map(r=>Math.abs(r.net||0)));
  const hdr=(key,text)=>`<th aria-sort="${detail.sort===key?(detail.dir===1?'ascending':'descending'):'none'}">${button('sort',text+icon(detail.sort===key?'down':'sort',14),'colSort',`data-by="${key}"`)}</th>`;
- const header=org?'产品线明细':peers?'项目明细':'同赛道项目';
- const info=org?'单独推定的产品线只计入母公司汇总。':peers?'勾选项目更新曲线，点击项目名称查看详情。':'选择项目查看详情，或与当前项目比较。';
+ const header=org?'产品线明细':peers||names.length>groupNames.length?'项目明细':'同赛道项目';
+ const info=org?'单独推定的产品线只计入母公司汇总。':'勾选项目更新上方曲线，点击项目名称查看详情。';
  const body=rows.map(r=>{
-  const index=detail.selected.indexOf(r.name),included=index>=0;
-  const color=linePalette[index]||'#8d99ae';
-  const isSelf=!peers&&!org&&included;
-  const choose=peers?`<input type="checkbox" aria-label="对比 ${esc(r.name)}" style="accent-color:${color}" data-peer="${esc(r.name)}" ${included?'checked':''} ${included&&detail.selected.length===1?'disabled':''}>`:'';
+  const isSelf=!org&&isPinned(r.name);
+  const choose=org?'':peerCheckbox(r.name);
   const extra=org&&r.item.org?'推定':!groupNames.includes(r.name)?cat(r.id):'';
   const title=`${logo(r.name)}<span>${esc(r.name)}${extra?'<small>'+esc(extra)+'</small>':''}</span>`;
   const cls=r.net>0?'pos':r.net<0?'neg':'';
   const bar=r.net==null?'':`<span class="netBar"><i style="width:${Math.abs(r.net)/max*50}%;${r.net<0?'right':'left'}:50%"></i></span>`;
-  const act=org||peers?'':`<td class="vsCell">${isSelf?'<span>当前</span>':button('versus','对比','vsButton','data-name="'+esc(r.name)+'"')}</td>`;
   return `<tr class="${isSelf?'selfRow':''}" ${isSelf?'':'data-peek="'+esc(r.name)+'"'}><td><div class="peerLabel">${choose}${isSelf?'<span class="selfTitle">'+title+'</span>':'<button data-project="'+esc(r.name)+'">'+title+'</button>'}</div></td>
   <td title="${plain(r.total)}">${noun(r.total)}</td><td title="${plain(r.before)}">${noun(r.before)}</td><td title="${plain(r.net)}"><div class="netCell ${cls}">${bar}<b>${signed(r.net)}</b></div></td>
-  <td>${delta(r.growth,1)}</td>${act}</tr>`;
+  <td>${delta(r.growth,1)}</td></tr>`;
  }).join('');
  region.innerHTML=`<div class="peerHeading"><div><h2>${header}</h2><span>${info}</span></div>${peers?button('csv',icon('download',16)+'导出所选','quiet'):''}</div>
- <div class="rowFrame"><table class="compareRows"><thead><tr><th>${org?'产品线':'项目'}</th>${hdr('total','本期')+hdr('before','前期')+hdr('net','净增')+hdr('growth','环比')}${!org&&!peers?'<th class="vsCell"></th>':''}</tr></thead><tbody>${body}</tbody></table></div>`;
+ <div class="rowFrame"><table class="compareRows"><thead><tr><th>${org?'产品线':'项目'}</th>${hdr('total','本期')+hdr('before','前期')+hdr('net','净增')+hdr('growth','环比')}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 function changeDetail(resetFocus=false){
  drawDetail();saveLink();if(resetFocus)window.scrollTo(0,0);
@@ -376,39 +405,55 @@ function customDates(){
  form.onsubmit=e=>{e.preventDefault();const pair=describe();if(pair){overlay.close();setDates(...pair)}};
 }
 function choosePeers(){
- const draft=new Set(detail.selected);
- modal('选择对比项目',`<label class="input">${icon('search',19)}<input id="peerSearch" autocomplete="off" placeholder="搜索全部项目或 SDK 包名"></label>
+ const draft=new Set(detail.selected),org=companyView();
+ const companyOf=new Map([...timeline.orgs.values()].flatMap(c=>c.parts.map(p=>[p,c.name])));
+ const pool=org?[...timeline.orgs.values()]:[...timeline.projects.values()].filter(p=>p.id)
+  .sort((a,b)=>Number(b.id===detail.id)-Number(a.id===detail.id)||a.id-b.id);
+ const hint=org?'搜索公司或旗下产品':'搜索项目、公司或 SDK 包名';
+ modal(org?'选择对比公司':'选择对比项目',`<label class="input">${icon('search',19)}<input id="peerSearch" autocomplete="off" aria-label="${hint}" placeholder="${hint}"></label>
  <div class="chosen"></div><div class="peerPickList"></div>
  <div class="pickerFooter"><span></span>${button('clearPeers','清空','quiet')}${button('applyPeers','确认对比','btn primarybtn')}</div>`,'peerPicker');
  const field=$('#peerSearch');
  function update(){
   const q=field.value.toLowerCase().trim();
-  $('.chosen').innerHTML=[...draft].map(n=>`<button data-delete="${esc(n)}">${esc(n)} ${icon('close',13)}</button>`).join('');
-  const source=[...timeline.projects.values()].filter(p=>p.id&&[p.name,cat(p.id),p.js,p.py].join(' ').toLowerCase().includes(q));
-  const sorted=source.sort((a,b)=>Number(b.id===detail.id)-Number(a.id===detail.id)||a.id-b.id);
+  $('.chosen').innerHTML=[...draft].map(n=>isPinned(n)?`<span>${esc(n)}（当前）</span>`:`<button data-delete="${esc(n)}">${esc(n)} ${icon('close',13)}</button>`).join('');
+  const sorted=pool.filter(p=>{
+   const terms=org?[p.name,...p.parts]:[p.name,cat(p.id),companyOf.get(p.name),p.js,p.py];
+   return terms.join(' ').toLowerCase().includes(q);
+  });
   const list=$('.peerPickList'),pos=list.scrollTop;
-  list.innerHTML=sorted.map(p=>`<label><input type="checkbox" value="${esc(p.name)}" ${draft.has(p.name)?'checked':''} ${draft.size>=linePalette.length&&!draft.has(p.name)?'disabled':''}>${logo(p.name)}<span>${esc(p.name)}</span><small>${esc(cat(p.id))}</small></label>`).join('')||'<p class="empty">没有找到匹配的项目</p>';
+  list.innerHTML=sorted.map(p=>{
+   const locked=isPinned(p.name)||(draft.size>=linePalette.length&&!draft.has(p.name));
+   const subtitle=org?p.parts.length+' 条产品线':cat(p.id);
+   return `<label><input type="checkbox" value="${esc(p.name)}" ${draft.has(p.name)?'checked':''} ${locked?'disabled':''}>${logo(p.name)}<span>${esc(p.name)}</span><small>${esc(subtitle)}</small></label>`;
+  }).join('')||'<p class="empty">没有找到匹配的'+(org?'公司':'项目')+'</p>';
   list.scrollTop=pos;
-  $('.pickerFooter span').textContent='已选 '+draft.size+' / '+linePalette.length;
+  $('.pickerFooter span').textContent='已选 '+draft.size+' / '+Math.min(pool.length+(detail.kind==='project'&&!detail.id?1:0),linePalette.length);
   $('[data-do="applyPeers"]').disabled=!draft.size;
  }
  field.oninput=()=>{update();$('.peerPickList').scrollTop=0};
  $('.peerPickList').onchange=e=>{const el=e.target;if(el.checked)draft.add(el.value);else draft.delete(el.value);update()};
  $('.chosen').onclick=e=>{const btn=e.target.closest('[data-delete]');if(btn){draft.delete(btn.dataset.delete);update()}};
  $('[data-do="applyPeers"]').onclick=()=>{if(draft.size){detail.selected=[...draft];overlay.close();changeDetail()}};
- $('[data-do="clearPeers"]').onclick=()=>{draft.clear();update()};
- field.onkeydown=e=>{if(e.key==='Enter')$('.peerPickList input')?.click()};
+ $('[data-do="clearPeers"]').onclick=()=>{draft.clear();if(!peerView())draft.add(detail.key);update()};
+ field.onkeydown=e=>{if(e.key==='Enter')$('.peerPickList input:enabled')?.click()};
  field.focus();update();
 }
-function togglePeer(name){
+function togglePeer(name,trigger){
+ if(isPinned(name)||!canCompare(name))return;
  const has=detail.selected.includes(name);
  if(has&&detail.selected.length===1){note('请至少保留一个项目');return}
  if(!has&&detail.selected.length>=linePalette.length){note('最多同时比较 '+linePalette.length+' 个项目');drawPeerRows();return}
  detail.selected=has?detail.selected.filter(n=>n!==name):[...detail.selected,name];
  changeDetail();
+ if(trigger){
+  const group=trigger.closest('.trendPeers')?'.trendPeers':'#peerRows';
+  const replacement=$$(group+' [data-peer]').find(el=>el.dataset.peer===name);
+  (replacement||$('.morePeers'))?.focus({preventScroll:true});
+ }
 }
 function exportDetail(){
- const lines=[['项目','起始日期','截至日期','本期次数','前期次数','净增次数','环比（%）','日期','当天下载','对应前期日期','前期当日下载','当日净增','累计净增','npm 包','npm 当日下载','PyPI 包','PyPI 当日下载']];
+ const lines=[[companyView()?'母公司':'项目','起始日期','截至日期','本期次数','前期次数','净增次数','环比（%）','日期','当天下载','对应前期日期','前期当日下载','当日净增','累计净增','npm 包','npm 当日下载','PyPI 包','PyPI 当日下载']];
  for(const r of visibleStats()){
   const p=r.item;
   selectedDates().forEach((date,i)=>{
@@ -439,8 +484,8 @@ document.addEventListener('click',e=>{
   case 'all':setDates(0,end);break;
   case 'latest':setDates(end-len+1,end);break;
   case 'issueDate':{overlay.close();const i=timeline.days.indexOf(baseEnd);setDates(i-27,i);break}
-  case 'peers':openSector(detail.id,detail.key);break;
-  case 'versus':goDetail('compare',detail.id,{names:[detail.key,name]});break;
+  case 'peers':compareSelection();break;
+  case 'resetPeers':detail.selected=[detail.key];changeDetail();break;
   case 'remove':togglePeer(name);break;
   case 'sort':detail.dir=detail.sort===by?-detail.dir:-1;detail.sort=by;drawPeerRows();break;
   case 'metric':detail.metric=kind;detail.restoreMetric=null;changeDetail();break;
@@ -449,13 +494,17 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('change',e=>{
  if(e.target.id==='peerSector')goDetail('compare',+e.target.value);
- if(e.target.matches('[data-peer]'))togglePeer(e.target.dataset.peer);
+ if(e.target.matches('[data-peer]'))togglePeer(e.target.dataset.peer,e.target);
 });
-$('#compareNav').onclick=()=>{
- if(detail&&peerView()){choosePeers();return}
+function compareSelection(){
+ if(detail&&(peerView()||!detail.id)){choosePeers();return}
+ if(detail?.id&&detail.selected.length>1){
+  goDetail('compare',detail.id,{names:detail.selected,metric:detail.metric});return;
+ }
  const id=detail?.id||(tab==='sector'?sector:2);
  goDetail('compare',id,{end:latest(),lead:detail?.id?detail.key:null});
-};
+}
+$('#compareNav').onclick=compareSelection;
 window.addEventListener('popstate',readRoute);
 window.addEventListener('resize',()=>{if(detail)drawTimeline()});
 if('scrollRestoration' in history)history.scrollRestoration='manual';
